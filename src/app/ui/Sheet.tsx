@@ -18,7 +18,7 @@ export function Sheet({ title, onClose, actions, children }: { title?: string; o
       <div className={styles.panel} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className={styles.grip} aria-hidden />
         <header className={styles.head}>
-          <h2>{title}</h2>
+          <h2 className="serif">{title}</h2>
           <div className={styles.actions}>
             {actions}
             <button className={styles.close} aria-label="Close" onClick={onClose}><CloseIcon /></button>

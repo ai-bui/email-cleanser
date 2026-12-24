@@ -1,6 +1,6 @@
-.list { display: grid; gap: 10px; }
-.list li { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 20px; padding: 8px 12px 8px 8px; }
-.art { flex: none; width: 60px; height: 60px; border-radius: 14px; overflow: hidden; }
+.list { overflow: hidden; }
+.list li { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: 0; }
 .text { flex: 1; min-width: 0; }
-.text b { display: block; font-size: 17px; }
-.text small { color: var(--muted); font-weight: 600; font-size: 13px; }
+.text b { display: block; font-weight: 600; }
+.text small { display: block; color: var(--muted); font-size: 12.5px; }

@@ -41,9 +41,10 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
 
   return (
     <Sheet title={initial && initial.name ? 'Edit Category' : 'New Category'} onClose={onClose} actions={<button className="btn btnPrimary btnSmall" disabled={!clean || !q} onClick={save}>Save</button>}>
-      <input className="field" value={name} maxLength={40} placeholder="Name" aria-label="Name" onChange={(e) => setName(e.target.value)} />
+      <label className={`eyebrow ${styles.label}`} htmlFor="rule-name">Name</label>
+      <input id="rule-name" className="field" value={name} maxLength={40} placeholder="Bank Statements" onChange={(e) => setName(e.target.value)} />
 
-      <div className={styles.modes}>
+      <div className={styles.modes} role="group" aria-label="Match">
         <button className={`chip ${mode === 'any' ? 'chipOn' : ''}`} onClick={() => change(() => setMode('any'))}>Match Any</button>
         <button className={`chip ${mode === 'all' ? 'chipOn' : ''}`} onClick={() => change(() => setMode('all'))}>Match All</button>
       </div>
@@ -61,11 +62,11 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
       </ul>
       {conds.length < MAX_CONDS && <button className="btn btnGhost btnSmall" onClick={() => change(() => setConds((cs) => [...cs, { field: 'subject', value: '' }]))}>+ Add Condition</button>}
 
-      <button className="btn btnSoft btnWide" style={{ marginTop: 14 }} disabled={!q || busy} onClick={preview}>{busy ? 'Looking…' : 'Preview'}</button>
+      <button className={`btn btnSoft btnWide ${styles.preview}`} disabled={!q || busy} onClick={preview}>{busy ? 'Looking…' : 'Preview'}</button>
       {error && <p className="error">{error}</p>}
       {peek && (
         <div className={styles.peek}>
-          <h3>About {peek.estimate.toLocaleString()} {peek.estimate === 1 ? 'Email' : 'Emails'}</h3>
+          <h3 className="serif">About {peek.estimate.toLocaleString()} {peek.estimate === 1 ? 'Email' : 'Emails'}</h3>
           <ul>
             {peek.messages.map((m) => (
               <li key={m.id}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span><span className={styles.subject}>{m.subject}</span></li>

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { rankOf } from '@/lib/categorize';
-import { Art } from './art';
+import { Blaze } from './art';
+import { CheckIcon, CloseIcon } from './icons';
 import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, without } from './labeling';
 import { countOf, dropRun, loadRuns, loadRules, pushRun, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
@@ -116,10 +117,10 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   if (!rules.length && phase === 'idle') {
     return (
       <section className={styles.empty}>
-        <div className={styles.emptyArt}><Art seed="nothing kept" /></div>
-        <h2>Nothing Kept Yet</h2>
-        <p className="muted">Keep a category in Scan first.</p>
-        <button className="btn btnPrimary" onClick={onGoSort}>Go To Scan</button>
+        <h2 className="serif">Nothing Kept Yet</h2>
+        <p>Keep a category first.</p>
+        <button className="btn btnPrimary" onClick={onGoSort}>Go To Categories</button>
+        {note && <p className={styles.note}><CheckIcon /> {note}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
       </section>
     );
@@ -128,47 +129,44 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   return (
     <section>
       {!plan && !busy && (
-        <div className={styles.card}>
-          <h2>Label Now</h2>
-          <ul className={styles.kept}>{rules.map((r) => <li key={r.key}><span className={styles.thumb}><Art seed={r.key} /></span>{r.name}</li>)}</ul>
+        <div className={`card ${styles.card}`}>
+          <h2 className="serif">Label Now</h2>
+          <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
           <label className={styles.check}>
             <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-            <span className={styles.box} aria-hidden />
-            <span><b>Skip Already Labeled</b><small>{skip ? 'Emails with a Cleanser label are left alone' : 'Emails may end up with a second label'}</small></span>
+            <span className={styles.box} aria-hidden><CheckIcon size={16} /></span>
+            <span><b>Skip Already Labeled</b><small>{skip ? 'Leaves labeled mail alone' : 'Mail may get a second label'}</small></span>
           </label>
-          <button className="btn btnPrimary btnWide" onClick={preview}>Preview</button>
+          <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
       )}
 
       {busy && (
-        <div className={styles.card}>
-          <h2>{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : 'Undoing…'}</h2>
-          {phase !== 'finding' && <div className={styles.bar}><div style={{ width: `${Math.max(4, fraction * 100)}%` }} /></div>}
-          {phase === 'finding' && <div className={styles.bar}><div style={{ width: '100%' }} /></div>}
+        <div className={`card ${styles.card}`}>
+          <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : 'Undoing…'}</h2>
+          <div className="progress"><div style={{ width: phase === 'finding' ? '100%' : `${Math.max(4, fraction * 100)}%` }} /></div>
           <p className={styles.small}>{status}</p>
         </div>
       )}
 
       {plan && phase === 'ready' && (
-        <>
-          <div className={styles.card}>
-            <p className={styles.total}>{n(planTotal)} <span>emails to label</span></p>
-            <p className={styles.small}>Nothing has changed in Gmail yet.</p>
-            <ul className={styles.plan}>
-              {plan.groups.map((g) => (
-                <li key={g.key}><span className={styles.thumb}><Art seed={g.key} /></span><span>{g.name}</span><b>{n(g.ids.length)}</b></li>
-              ))}
-            </ul>
-            <div className={styles.actions}>
-              <button className="btn" onClick={() => { setPlan(null); setPhase("idle"); }}>Cancel</button>
-              <button className="btn btnPrimary" disabled={!planTotal} onClick={apply}>Apply</button>
-            </div>
+        <div className={`card ${styles.card}`}>
+          <p className={`serif ${styles.total}`}>{n(planTotal)} <span>emails to label</span></p>
+          <p className={styles.small}>Nothing has changed in Gmail yet.</p>
+          <ul className={styles.rows}>
+            {plan.groups.map((g) => (
+              <li key={g.key}><Blaze name={g.name} /><span>{g.name}</span><b>{n(g.ids.length)}</b></li>
+            ))}
+          </ul>
+          <div className={styles.actions}>
+            <button className="btn" onClick={() => { setPlan(null); setPhase('idle'); }}>Cancel</button>
+            <button className="btn btnPrimary" disabled={!planTotal} onClick={apply}>Apply Labels</button>
           </div>
-        </>
+        </div>
       )}
 
-      {note && <p className={styles.note}>{note}</p>}
-      {error && <p className={styles.error}>{error}</p>}
+      {note && <p className={styles.note}><CheckIcon /> {note}</p>}
+      {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
     </section>
   );
@@ -177,13 +175,13 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
 function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => void; onForget: (r: Run) => void }) {
   return (
     <div className={styles.runs}>
-      <h3>Recent</h3>
-      <ul>
+      <h3 className="eyebrow">Recent Runs</h3>
+      <ul className="card">
         {runs.map((r) => (
           <li key={r.at}>
             <span><b>{r.what}</b><small>{n(countOf(r))} emails · {when(r.at)}</small></span>
             <button className="btn btnSmall" onClick={() => onUndo(r)}>Undo</button>
-            <button className={styles.x} aria-label="Forget" onClick={() => onForget(r)}>×</button>
+            <button className={styles.x} aria-label="Forget" onClick={() => onForget(r)}><CloseIcon /></button>
           </li>
         ))}
       </ul>

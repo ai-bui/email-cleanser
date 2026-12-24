@@ -11,6 +11,10 @@ don't want gets a "To Delete" label and you delete it yourself in Gmail.
   prove delete and trash are refused. Add new Gmail calls there, with a test.
 - `src/lib/google.ts` sign-in; `src/server/` session cookie (iron-session) and API helpers; `src/app/api/` routes;
   `src/app/ui/` the client app.
+- Look: a spruce forest. Fraunces for headings and big numbers (`.serif`), Instrument Sans for the rest; colors in
+  `globals.css`. `art.tsx` draws the forest (`Scene`: noon on Mail, sunset on Categories and sign-in, night with an
+  aurora on Label) and the trail `Blaze` that marks a category, colored by its name so it matches on every tab.
+  Tabs run Mail, Categories, Label. Keep on-screen copy short.
 
 ## Plan
 1. Sign-in, safe wrapper, inbox list with filters (done).

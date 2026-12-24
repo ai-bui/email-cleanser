@@ -1,16 +1,19 @@
 import type { Metadata, Viewport } from 'next';
-import { Bricolage_Grotesque } from 'next/font/google';
+import { Fraunces, Instrument_Sans } from 'next/font/google';
 import './globals.css';
 
-const font = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font', display: 'swap' });
+// A soft serif for headings and a plain sans for everything you tap or read in a list.
+const serif = Fraunces({ subsets: ['latin'], variable: '--serif', display: 'swap', axes: ['SOFT', 'WONK', 'opsz'] });
+const sans = Instrument_Sans({ subsets: ['latin'], variable: '--sans', display: 'swap' });
 
 export const metadata: Metadata = { title: 'Email Cleanser', description: 'Sort your Gmail with labels. Never deletes anything.' };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#eef1e6' };
+// The status bar matches the top of the forest, so the masthead runs right up to the edge of the phone.
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0f2a23' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={font.variable}>{children}</body>
+      <body className={`${serif.variable} ${sans.variable}`}>{children}</body>
     </html>
   );
 }

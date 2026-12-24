@@ -5,10 +5,10 @@ import type { Category, Proposal } from '@/lib/categorize';
 import { propose } from '@/lib/categorize';
 import { buildQuery, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
-import { Art, Avatar } from './art';
+import { Avatar, Blaze } from './art';
 import { CustomRule } from './CustomRule';
 import { when } from './format';
-import { CheckIcon, PencilIcon } from './icons';
+import { ArrowIcon, BackIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { SignedOut, gather } from './labeling';
 import { Packs } from './Packs';
 import { loadCustom, loadNames, loadRules, saveCustom, saveNames, saveRules, type SavedRule } from './rules';
@@ -20,7 +20,10 @@ const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,
 
 type Open = { kind: 'cat'; key: string } | { kind: 'custom'; id: string };
 
-export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void; onSignedOut: () => void }) {
+// The first-time trail through the app, shown until a scan has run.
+const STEPS = ['Scan', 'Keep', 'Label'];
+
+export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
@@ -46,6 +49,9 @@ export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void;
     setNames(loadNames());
     setCustoms(loadCustom());
   }, []);
+
+  // The tab bar shows how many are kept, so the way to the Label tab is always in view.
+  useEffect(() => onKept(rules.length), [rules, onKept]);
 
   // Your own name for a category wins over the suggested one, and it becomes the Gmail label's name.
   const nameOf = (c: Category) => names[c.key] ?? c.name;
@@ -161,21 +167,36 @@ export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void;
 
   return (
     <section>
+      {!result && phase === 'idle' && (
+        <ol className={styles.steps}>
+          {STEPS.map((name, i) => (
+            <li key={name}><span className={styles.stepNum}>{i + 1}</span><b>{name}</b></li>
+          ))}
+        </ol>
+      )}
+
       {phase !== 'done' && (
-        <div className={styles.hero}>
-          <h2>{phase === 'scanning' ? 'Reading Your Mail' : 'Find Your Categories'}</h2>
+        <div className={`card ${styles.hero}`}>
           {phase === 'scanning' ? (
             <>
+              <h2 className="serif">Reading Your Mail</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${progress.of > 1500 ? ` · about ${minutes} min left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
               </p>
-              {size === 0 && progress.of > 0 && <button className="btn btnSmall" onClick={() => { stop.current = true; }}>Stop</button>}
+              {size === 0 && progress.of > 0 && <button className="btn btnSmall" onClick={() => { stop.current = true; }}>Stop Here</button>}
             </>
           ) : (
             <>
-              <div className={styles.sizes}>
-                {SIZES.map(([label, s]) => <button key={s} className={`chip ${size === s ? 'chipOn' : ''}`} onClick={() => setSize(s)}>{label}</button>)}
+              <div>
+                <h2 className="serif">Find Your Categories</h2>
+                <p className={styles.lede}>Nothing changes in Gmail.</p>
+              </div>
+              <div>
+                <p className="eyebrow">Sample Size</p>
+                <div className={styles.sizes}>
+                  {SIZES.map(([label, s]) => <button key={s} className={`chip ${size === s ? 'chipOn' : ''}`} onClick={() => setSize(s)}>{label}</button>)}
+                </div>
               </div>
               <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
             </>
@@ -184,59 +205,74 @@ export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void;
       )}
       {error && <p className="error">{error}</p>}
 
-      <div className={styles.tools}>
-        <button className="btn btnSoft" onClick={() => setForm('new')}>New Category</button>
-        <button className="btn" onClick={() => setPacks(true)}>Starter Packs</button>
+      <div className={styles.head}>
+        <h3 className="eyebrow">Your Categories</h3>
       </div>
-
-      {result && (
-        <div className={styles.summary}>
-          <span><b>{result.sampleSize.toLocaleString()}</b> of ~{total.toLocaleString()}{partial ? ' newest' : ''}</span>
-          <span><b>{result.unmatched.toLocaleString()}</b> for Review</span>
-          {rules.length > 0 && <span className={styles.kept}>{rules.length} Kept</span>}
-          <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
-        </div>
-      )}
-
-      {(customs.length > 0 || result) && (
-        <ul className={styles.grid}>
+      {customs.length > 0 && (
+        <ul className={`card ${styles.list}`}>
           {customs.map((d) => (
             <li key={d.id}>
-              <button className={`${styles.tile} ${styles.tileOn}`} onClick={() => setOpen({ kind: 'custom', id: d.id })}>
-                <div className={styles.tileArt}><Art seed={`custom:${d.id}`} /></div>
-                <span className={styles.badge}><CheckIcon /></span>
-                <span className={styles.tileName}>{d.name}</span>
-                <span className={styles.tileSub}>Yours</span>
-              </button>
-            </li>
-          ))}
-          {result?.categories.map((c) => (
-            <li key={c.key}>
-              <button className={`${styles.tile} ${keptKey(c.key) ? styles.tileOn : ''}`} onClick={() => setOpen({ kind: 'cat', key: c.key })}>
-                <div className={styles.tileArt}><Art seed={c.key} /></div>
-                {keptKey(c.key) && <span className={styles.badge}><CheckIcon /></span>}
-                <span className={styles.count}>~{estimate(c).toLocaleString()}</span>
-                <span className={styles.tileName}>{nameOf(c)}</span>
-                <span className={styles.tileSub}>{c.topSenders.join(' · ')}</span>
+              <button className={styles.main} onClick={() => setOpen({ kind: 'custom', id: d.id })}>
+                <Blaze name={d.name} />
+                <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
+                <span className={styles.chev}><ChevronIcon /></span>
               </button>
             </li>
           ))}
         </ul>
+      )}
+      <div className={styles.tools}>
+        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Category</button>
+        <button className="btn" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
+      </div>
+
+      {result && (
+        <>
+          <div className={styles.head}>
+            <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}{partial ? ' newest' : ''}</span></h3>
+            <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
+          </div>
+          <ul className={`card ${styles.list}`}>
+            {result.categories.map((c) => {
+              const on = keptKey(c.key);
+              return (
+                <li key={c.key} className={on ? styles.on : ''}>
+                  <button className={styles.main} onClick={() => setOpen({ kind: 'cat', key: c.key })}>
+                    <Blaze name={nameOf(c)} />
+                    <span className={styles.text}><b>{nameOf(c)}</b><small>{c.topSenders.join(' · ')}</small></span>
+                    <span className={styles.count}>~{estimate(c).toLocaleString()}</span>
+                  </button>
+                  <button className={styles.keep} aria-pressed={on} aria-label={`Keep ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {rules.length > 0 && (
+        <>
+          <div className={styles.spacer} />
+          <div className={styles.next}>
+            <b>{rules.length} Kept</b>
+            <button className="btn btnPrimary btnSmall" onClick={onGoLabel}>Label Them <ArrowIcon /></button>
+          </div>
+        </>
       )}
 
       {cat && (
         <Sheet title={emails ? `${nameOf(cat)} · ${cat.count}` : nameOf(cat)} onClose={close}>
           {emails ? (
             <>
-              <button className="btn btnGhost btnSmall" onClick={() => setEmails(false)}>‹ Back</button>
-              <ul className={styles.list}>
+              <button className="btn btnGhost btnSmall" onClick={() => setEmails(false)}><BackIcon /> Back</button>
+              <ul className={styles.emails}>
                 {cat.ids.map((id) => {
                   const m = byId.get(id)!;
                   return (
                     <li key={id}>
-                      <Avatar name={m.fromName} size={38} />
-                      <span className={styles.text}>
-                        <span className={styles.top}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
+                      <Avatar name={m.fromName} size={36} />
+                      <span className={styles.mail}>
+                        <span className={styles.mailTop}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
                         <span className={styles.subject}>{m.subject}</span>
                       </span>
                     </li>
@@ -246,8 +282,10 @@ export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void;
             </>
           ) : (
             <>
-              <div className={styles.sheetArt}><Art seed={cat.key} /></div>
-              <p className={styles.big}>About {estimate(cat).toLocaleString()} <span>emails</span></p>
+              <div className={styles.sheetHead}>
+                <Blaze name={nameOf(cat)} size={22} />
+                <p className={`serif ${styles.big}`}>About {estimate(cat).toLocaleString()} <span>emails</span></p>
+              </div>
               <p className="muted">{cat.topSenders.join(' · ')}</p>
               {draft === null ? (
                 <div className={styles.actions}>
@@ -271,13 +309,15 @@ export function Sort({ onSearch, onSignedOut }: { onSearch: (q: string) => void;
 
       {custom && (
         <Sheet title={custom.name} onClose={close}>
-          <div className={styles.sheetArt}><Art seed={`custom:${custom.id}`} /></div>
-          <p className={styles.mine}>{describe(custom)}</p>
+          <div className={styles.sheetHead}>
+            <Blaze name={custom.name} size={22} />
+            <p className={styles.mine}>{describe(custom)}</p>
+          </div>
           <div className={styles.actions}>
-            <button className="btn btnPrimary" onClick={() => { const d = custom; close(); setForm(d); }}>Edit</button>
+            <button className="btn btnPrimary" onClick={() => { const d = custom; close(); setForm(d); }}><PencilIcon /> Edit</button>
             <button className="btn" onClick={() => { const q = buildQuery(custom); close(); onSearch(q); }}>Search All</button>
           </div>
-          <button className="btn btnGhost btnWide" onClick={() => removeCustom(custom)}>Remove</button>
+          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Category</button>
         </Sheet>
       )}
 

@@ -1,20 +1,6 @@
 import { useId } from 'react';
 
-// Everything colorful is generated from a name, so the same sender or category always looks the same. The scenes are
-// spruce forests in layers: sky, mountains, mist, and three rows of trees, with details that depend on the mood.
-const SKIES = [
-  ['#1f5c4a', '#8fcf9a'], // spruce to moss
-  ['#2c7a8c', '#c3ebdf'], // lake and mist
-  ['#e3b34a', '#e8743c'], // low golden sun
-  ['#7a5638', '#e8b85a'], // bark and amber
-  ['#3f5c8f', '#bcd2ec'], // blue dusk
-  ['#c4453f', '#f3bd55'], // lingonberry sunset
-  ['#2b2554', '#b98ab5'], // night with aurora
-  ['#a8c256', '#2f7d5b'], // moss to pine
-];
-const INK = '#10261f';
-const NIGHT = 6;
-const SNOWY = new Set([1, 4, 6]);
+// Everything here is drawn from a name, so the same sender, category, or screen always looks the same.
 
 export const hash = (s: string) => {
   let h = 2166136261;
@@ -24,9 +10,6 @@ export const hash = (s: string) => {
   }
   return h >>> 0;
 };
-
-const skyIndex = (seed: string) => hash(seed) % SKIES.length;
-const skyOf = (seed: string) => SKIES[skyIndex(seed)];
 
 // A small seeded random, so a seed always draws the same forest.
 function rng(seed: string) {
@@ -38,6 +21,39 @@ function rng(seed: string) {
 }
 
 const f = (n: number) => n.toFixed(1);
+
+// Trail blaze colors: the paint foresters use to mark a path, muted to sit with the greens. Avatars share them.
+const BLAZES = ['#2f6b55', '#7d9447', '#a08a3c', '#3f7484', '#7b5a45', '#4f8a5b', '#56677a', '#b0773a', '#86607a', '#5f7a3a'];
+const BERRY = '#a3413a';
+const STONE = '#8a978f';
+
+/** The color that marks a category everywhere. Keyed by its name, so a pile in Mail matches its row in Categories. */
+export function blazeColor(name: string): string {
+  const n = name.replace(/^Cleanser\//, '').replace(/\//g, '-').trim().toLowerCase();
+  if (n === 'to delete') return BERRY;
+  if (n === 'review') return STONE;
+  return BLAZES[hash(n) % BLAZES.length];
+}
+
+/** A painted trail blaze: a slightly uneven upright mark, like paint on bark. */
+export function Blaze({ name, size = 14 }: { name: string; size?: number }) {
+  return (
+    <svg width={size} height={size * 1.35} viewBox="0 0 20 27" aria-hidden style={{ flex: 'none', display: 'block' }}>
+      <path d="M3.4 2.2Q10 1 17 2.1Q18.5 13.4 17.5 24.7Q10 26 2.8 24.9Q1.5 13.6 3.4 2.2Z" fill={blazeColor(name)} />
+      <path d="M5 4.2Q9 3.6 12.5 4Q12 14 12.6 22.8Q8.5 23.4 5.2 22.9Q4.4 13 5 4.2Z" fill="#fff" opacity="0.1" />
+    </svg>
+  );
+}
+
+/** A round badge with the sender's first letter, in one of the blaze colors. */
+export function Avatar({ name, size = 42 }: { name: string; size?: number }) {
+  const letter = (name.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
+  return (
+    <span aria-hidden style={{ width: size, height: size, background: BLAZES[hash(name) % BLAZES.length], fontSize: size * 0.44 }} className="avatar">
+      {letter}
+    </span>
+  );
+}
 
 type P = { ax: number; off: number; y: number }; // a point on a tree: its axis, how far out it is, and its height
 
@@ -71,143 +87,154 @@ function spruce(x: number, base: number, h: number, w: number, lean: number, tie
   return `${d}ZM${f(x - tw)},${f(base - h * 0.07)}h${f(tw * 2)}v${f(h * 0.09)}h${f(-tw * 2)}Z`;
 }
 
-/** A row of `count` trees across the width, each a little different in height, width, and lean. */
-function trees(r: () => number, width: number, base: number, count: number, hMin: number, hMax: number, wMin: number, wMax: number, tiers: number) {
+/** A row of trees across the width, each a little different in height, width, and lean. */
+function trees(r: () => number, base: number, count: number, hMin: number, hMax: number, wMin: number, wMax: number, tiers: number) {
   let d = '';
-  const step = width / count;
+  const step = 300 / count;
   for (let i = 0; i < count + 1; i++) {
     const x = -step * 0.3 + i * step + (r() - 0.5) * step * 0.7;
-    d += spruce(x, base + (r() - 0.5) * 4, hMin + r() * (hMax - hMin), wMin + r() * (wMax - wMin), (r() - 0.5) * 5, tiers);
+    d += spruce(x, base + (r() - 0.5) * 3, hMin + r() * (hMax - hMin), wMin + r() * (wMax - wMin), (r() - 0.5) * 4, tiers);
   }
   return d;
 }
 
 /** A line of mountains: a few overlapping waves with some roughness. */
-function ridge(r: () => number, base: number, amp: number) {
+function ridge(r: () => number, base: number, amp: number, bottom: number) {
   const p1 = r() * 6, p2 = r() * 6, f1 = 0.016 + r() * 0.012, f2 = 0.04 + r() * 0.02;
-  let d = `M-4,92`;
+  let d = `M-4,${bottom}`;
   for (let x = -4; x <= 304; x += 5) {
-    const y = base - amp * (0.55 + 0.3 * Math.sin(x * f1 + p1) + 0.2 * Math.sin(x * f2 + p2) + (r() - 0.5) * 0.08);
+    const y = base - amp * (0.55 + 0.3 * Math.sin(x * f1 + p1) + 0.2 * Math.sin(x * f2 + p2) + (r() - 0.5) * 0.06);
     d += `L${f(x)},${f(y)}`;
   }
-  return `${d}L304,92Z`;
+  return `${d}L304,${bottom}Z`;
 }
 
-/** The main color of a name's sky, for small dots. */
-export const colorOf = (seed: string) => skyOf(seed)[0];
+// Three times of day, one per tab: a bright noon, a sunset, and a night with an aurora. Each sets the sky, the sun or
+// moon, the mountains, the haze between the rows, and the trees, which darken toward the front.
+type Mood = {
+  sky: [number, string][];
+  orb: string;
+  orbR: number;
+  glow: string;
+  ridges: [string, string];
+  haze: string;
+  hazeOpacity: number;
+  rows: [string, string, string];
+};
+const MOODS = {
+  day: { sky: [[0, '#1c64a8'], [0.5, '#4596d0'], [0.82, '#9fd2e8'], [1, '#e6f5e8']], orb: '#fffbe6', orbR: 9, glow: '#fff1a8', ridges: ['#7aa9c6', '#5a8fa6'], haze: '#eef9f4', hazeOpacity: 0.55, rows: ['#5f9d78', '#2d7650', '#164b31'] },
+  sunset: { sky: [[0, '#2b1f5e'], [0.42, '#86407c'], [0.74, '#e0706a'], [1, '#ffc47a']], orb: '#ffe6a8', orbR: 13, glow: '#ffb066', ridges: ['#8f4b73', '#62345f'], haze: '#ffb488', hazeOpacity: 0.35, rows: ['#4b2c57', '#301d40', '#170f22'] },
+  night: { sky: [[0, '#07161f'], [0.55, '#10353b'], [1, '#3b6b66']], orb: '#f2efdc', orbR: 6, glow: '#d8ecdc', ridges: ['#29514a', '#1f433d'], haze: '#9fc4b6', hazeOpacity: 0.25, rows: ['#1a3f37', '#11302a', '#091d18'] },
+} satisfies Record<string, Mood>;
+export type MoodName = keyof typeof MOODS;
 
-/** A round badge with the sender's first letter on a gradient. */
-export function Avatar({ name, size = 42 }: { name: string; size?: number }) {
-  const [a, b] = skyOf(name);
-  const letter = (name.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
-  return (
-    <span aria-hidden style={{ width: size, height: size, background: `linear-gradient(135deg, ${a}, ${b})`, fontSize: size * 0.46 }} className="avatar">
-      {letter}
-    </span>
-  );
+/** The color at the very top of a sky, so the phone's status bar can match it. */
+export const skyTop = (mood: MoodName) => MOODS[mood].sky[0][1];
+
+/** A soft cloud: a few overlapping puffs on a flat bottom. */
+function cloud(x: number, y: number, s: number) {
+  return `M${f(x - 14 * s)},${f(y)}a${f(6 * s)},${f(6 * s)} 0 0 1 ${f(8 * s)},${f(-6 * s)}a${f(8 * s)},${f(8 * s)} 0 0 1 ${f(14 * s)},${f(-3 * s)}a${f(6 * s)},${f(6 * s)} 0 0 1 ${f(10 * s)},${f(5 * s)}a${f(4 * s)},${f(4 * s)} 0 0 1 ${f(-4 * s)},${f(4 * s)}Z`;
 }
 
-/** A scene for a seed: sky, sun or moon, mountains, mist, and three rows of spruces with grass in front. */
-export function Art({ seed }: { seed: string }) {
+/**
+ * A spruce forest: sky, sun or moon, two mountain ridges, haze, and three rows of trees, with clouds and birds by day,
+ * a low sun at sunset, and stars and an aurora at night. `height` is in units of a 300-wide picture and `depth`
+ * scales the forest, so a short masthead and a tall landing share one look. The sun and moon stay high and to the
+ * right, clear of the title; the sunset sun sits low behind the ridges.
+ */
+export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: string; mood?: MoodName; height?: number; depth?: number }) {
   const id = useId().replace(/:/g, '');
-  const idx = skyIndex(seed);
-  const [a, b] = SKIES[idx];
+  const m: Mood = MOODS[mood];
   const r = rng(seed);
-  const night = idx === NIGHT;
-  const sx = 40 + r() * 220;
-  const sy = 20 + r() * 16;
-  const sr = night ? 9 : 11 + r() * 7;
+  const H = height;
+  const k = depth;
+  const y = (o: number) => H - (92 - o) * k; // places a height from the original 90-tall picture, measured up from the ground
+  const horizon = y(34); // about where the far ridge starts
+  const sunset = mood === 'sunset';
+  const night = mood === 'night';
 
-  const ridgeFar = ridge(r, 62, 26);
-  const ridgeNear = ridge(r, 70, 22);
-  const far = trees(r, 300, 78, 17, 20, 30, 10, 14, 4);
-  const mid = trees(r, 300, 88, 11, 32, 46, 16, 22, 5);
-  const near = trees(r, 300, 100, 7, 52, 72, 26, 36, 6);
+  const ox = sunset ? 70 + r() * 160 : 190 + r() * 40;
+  const oy = sunset ? y(54) : Math.max(16, horizon * 0.32);
+  const or = m.orbR * Math.max(1, k * 0.9);
 
-  // Details that depend on the mood of the sky.
-  const stars = night || idx === 4 ? Array.from({ length: night ? 34 : 12 }, () => [r() * 300, r() * 42, 0.5 + r() * 0.9] as const) : [];
-  const flakes = SNOWY.has(idx) ? Array.from({ length: 22 }, () => [r() * 300, r() * 90, 0.7 + r() * 0.9] as const) : [];
-  const birds = !night && r() > 0.35 ? Array.from({ length: 2 + Math.floor(r() * 3) }, () => [30 + r() * 240, 10 + r() * 24, 3 + r() * 3] as const) : [];
-  const grass = Array.from({ length: 46 }, () => [r() * 300, 4 + r() * 9, (r() - 0.5) * 6] as const);
-  const rays = !night ? [0, 1, 2].map((i) => ({ x: sx + (i - 1) * 34 + (r() - 0.5) * 20, w: 7 + r() * 9 })) : [];
+  const ridgeFar = ridge(r, y(60), 26 * k, H + 2);
+  const ridgeNear = ridge(r, y(70), 20 * k, H + 2);
+  const far = trees(r, y(80), Math.round(17 / k), 20 * k, 30 * k, 10 * k, 14 * k, 4);
+  const mid = trees(r, y(90), Math.round(12 / k), 32 * k, 46 * k, 16 * k, 22 * k, 5);
+  const near = trees(r, H + 6, Math.round(8 / k), 50 * k, 70 * k, 26 * k, 34 * k, 6);
+
+  const stars = night ? Array.from({ length: Math.round(H / 4) }, () => [r() * 300, r() * horizon, 0.25 + r() * 0.5, 0.25 + r() * 0.55] as const) : [];
+  // Clouds float in the band between the title and the mountains, where they don't sit behind any words.
+  const clouds = mood === 'day' ? Array.from({ length: 3 }, (_, i) => [20 + i * 95 + r() * 50, horizon * (0.74 + r() * 0.2), 0.7 + r() * 0.6] as const) : [];
+  const birds = night ? [] : Array.from({ length: 2 + Math.floor(r() * 3) }, () => [120 + r() * 160, horizon * (0.55 + r() * 0.3), 2 + r() * 2] as const);
 
   return (
-    <svg viewBox="0 0 300 90" preserveAspectRatio="xMidYMax slice" className="art" aria-hidden>
+    <svg viewBox={`0 0 300 ${H}`} preserveAspectRatio="xMidYMax slice" className="art" aria-hidden>
       <defs>
-        <linearGradient id={`s${id}`} x1="0" y1="0" x2="0.25" y2="1">
-          <stop offset="0" stopColor={a} />
-          <stop offset="1" stopColor={b} />
+        <linearGradient id={`s${id}`} x1="0" y1="0" x2="0" y2="1">
+          {m.sky.map(([o, c]) => <stop key={o} offset={o} stopColor={c} />)}
         </linearGradient>
         <radialGradient id={`g${id}`}>
-          <stop offset="0" stopColor="#fff8dc" stopOpacity="0.9" />
-          <stop offset="0.4" stopColor="#fff8dc" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#fff8dc" stopOpacity="0" />
+          <stop offset="0" stopColor={m.glow} stopOpacity={sunset ? 0.75 : 0.55} />
+          <stop offset="1" stopColor={m.glow} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`m${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.55" stopColor="#fff" stopOpacity="0.42" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id={`t${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1d4d3f" />
-          <stop offset="0.7" stopColor={INK} />
+          <stop offset="0" stopColor={m.haze} stopOpacity="0" />
+          <stop offset="0.55" stopColor={m.haze} stopOpacity={m.hazeOpacity} />
+          <stop offset="1" stopColor={m.haze} stopOpacity="0" />
         </linearGradient>
         <linearGradient id={`a${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7df0b4" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#5aa8ff" stopOpacity="0" />
+          <stop offset="0" stopColor="#8a6cff" stopOpacity="0" />
+          <stop offset="0.45" stopColor="#5ef0b0" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#5ef0b0" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id={`r${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff8dc" stopOpacity="0.22" />
-          <stop offset="1" stopColor="#fff8dc" stopOpacity="0" />
-        </linearGradient>
+        {/* The moon's crescent is cut out, so the aurora shows through where the shadow is. */}
+        <mask id={`c${id}`}>
+          <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill="#fff" />
+          <circle cx={f(ox + or * 0.42)} cy={f(oy - or * 0.22)} r={f(or * 0.86)} fill="#000" />
+        </mask>
       </defs>
 
-      <rect width="300" height="90" fill={`url(#s${id})`} />
+      <rect width="300" height={H} fill={`url(#s${id})`} />
       {night && (
-        <>
-          <path d={`M0,34 C60,6 110,44 170,18 S260,12 300,30 V0 H0Z`} fill={`url(#a${id})`} />
-          <path d={`M0,48 C70,22 130,56 200,30 S270,28 300,44 V0 H0Z`} fill={`url(#a${id})`} opacity="0.55" />
-        </>
+        <g opacity="0.75">
+          <path d={`M-10,${f(horizon * 0.35)} C60,${f(horizon * 0.05)} 120,${f(horizon * 0.75)} 190,${f(horizon * 0.3)} S270,${f(horizon * 0.15)} 310,${f(horizon * 0.45)} L310,${f(horizon * 0.95)} C240,${f(horizon * 0.6)} 160,${f(horizon * 1.05)} 90,${f(horizon * 0.7)} S20,${f(horizon * 0.8)} -10,${f(horizon * 0.95)}Z`} fill={`url(#a${id})`} />
+          <path d={`M-10,${f(horizon * 0.6)} C80,${f(horizon * 0.3)} 150,${f(horizon * 0.85)} 230,${f(horizon * 0.5)} S290,${f(horizon * 0.45)} 310,${f(horizon * 0.6)} L310,${f(horizon)} L-10,${f(horizon)}Z`} fill={`url(#a${id})`} opacity="0.6" />
+        </g>
       )}
-      {stars.map(([x, y, s], i) => <circle key={i} cx={f(x)} cy={f(y)} r={f(s * 0.7)} fill="#fff" opacity="0.85" />)}
-      <circle cx={f(sx)} cy={f(sy)} r={f(sr * 3.2)} fill={`url(#g${id})`} />
-      <circle cx={f(sx)} cy={f(sy)} r={f(sr)} fill={night ? '#f4f1e4' : '#fff8dc'} />
-      {night && <circle cx={f(sx + sr * 0.35)} cy={f(sy - sr * 0.2)} r={f(sr * 0.85)} fill={b} opacity="0.45" />}
-      {birds.map(([x, y, s], i) => <path key={i} d={`M${f(x - s)},${f(y)} Q${f(x - s / 2)},${f(y - s * 0.8)} ${f(x)},${f(y)} Q${f(x + s / 2)},${f(y - s * 0.8)} ${f(x + s)},${f(y)}`} fill="none" stroke={INK} strokeWidth="0.9" strokeLinecap="round" opacity="0.6" />)}
+      {stars.map(([sx, sy, s, o], i) => <circle key={i} cx={f(sx)} cy={f(sy)} r={f(s)} fill="#f4f1e4" opacity={f(o)} />)}
+      <circle cx={f(ox)} cy={f(oy)} r={f(or * (sunset ? 5 : 4))} fill={`url(#g${id})`} />
+      <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill={m.orb} mask={night ? `url(#c${id})` : undefined} />
+      {clouds.map(([cx, cy, s], i) => <path key={i} d={cloud(cx, cy, s)} fill="#fff" opacity="0.85" />)}
+      {birds.map(([bx, by, s], i) => <path key={i} d={`M${f(bx - s)},${f(by)} Q${f(bx - s / 2)},${f(by - s * 0.8)} ${f(bx)},${f(by)} Q${f(bx + s / 2)},${f(by - s * 0.8)} ${f(bx + s)},${f(by)}`} fill="none" stroke={sunset ? '#2b1630' : '#123a4f'} strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />)}
 
-      <path d={ridgeFar} fill={INK} opacity="0.16" />
-      <path d={ridgeNear} fill={INK} opacity="0.26" />
-      <rect y="38" width="300" height="34" fill={`url(#m${id})`} />
-      <path d={far} fill={INK} opacity="0.34" />
-      {rays.map((ray, i) => <path key={i} d={`M${f(sx)},${f(sy)} L${f(ray.x - ray.w)},92 L${f(ray.x + ray.w)},92Z`} fill={`url(#r${id})`} />)}
-      <rect y="52" width="300" height="30" fill={`url(#m${id})`} opacity="0.8" />
-      <path d={mid} fill="#17493b" opacity="0.92" />
-      <rect y="62" width="300" height="26" fill={`url(#m${id})`} opacity="0.5" />
-      <path d={near} fill={`url(#t${id})`} />
-      {grass.map(([x, h, lean], i) => <path key={i} d={`M${f(x)},92 Q${f(x + lean / 2)},${f(92 - h / 2)} ${f(x + lean)},${f(92 - h)}`} fill="none" stroke={INK} strokeWidth="1.1" strokeLinecap="round" />)}
-      {flakes.map(([x, y, s], i) => <circle key={i} cx={f(x)} cy={f(y)} r={f(s)} fill="#fff" opacity="0.75" />)}
+      <path d={ridgeFar} fill={m.ridges[0]} />
+      <path d={ridgeNear} fill={m.ridges[1]} />
+      <rect y={f(y(40))} width="300" height={f(36 * k)} fill={`url(#m${id})`} />
+      <path d={far} fill={m.rows[0]} />
+      <rect y={f(y(56))} width="300" height={f(30 * k)} fill={`url(#m${id})`} opacity="0.8" />
+      <path d={mid} fill={m.rows[1]} />
+      <rect y={f(y(66))} width="300" height={f(26 * k)} fill={`url(#m${id})`} opacity="0.5" />
+      <path d={near} fill={m.rows[2]} />
     </svg>
   );
 }
 
-/** The app mark: an envelope with a little spruce. */
+/** The app mark: a letter in front of a lone spruce. */
 export function Logo({ size = 36 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden style={{ flex: 'none', display: 'block' }}>
       <defs>
-        <linearGradient id={`l${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#17483a" />
-          <stop offset="0.6" stopColor="#2c7a58" />
-          <stop offset="1" stopColor="#58a06a" />
+        <linearGradient id={`l${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#2a5d4d" />
+          <stop offset="1" stopColor="#123329" />
         </linearGradient>
       </defs>
-      <rect x="2" y="5" width="44" height="40" rx="12" fill={INK} />
-      <rect x="2" y="2" width="44" height="40" rx="12" fill={`url(#l${id})`} stroke={INK} strokeWidth="3" />
-      <rect x="9" y="15" width="27" height="19" rx="4" fill="#eef1e6" stroke={INK} strokeWidth="2.5" />
-      <path d="M10 17 L22.5 27 L35 17" fill="none" stroke={INK} strokeWidth="2.5" strokeLinejoin="round" />
-      <path d="M38 2 L44 12 L41 12 L45.5 19 L31 19 L35 12 L32 12 Z" fill="#e3b34a" stroke={INK} strokeWidth="2" strokeLinejoin="round" />
-      <rect x="37" y="19" width="2" height="4" fill={INK} />
+      <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />
+      <path d="M31 6 L36.5 14.5 H34 L38.5 21.5 H35.5 L40 29 H22 L26.5 21.5 H23.5 L28 14.5 H25.5 Z" fill="#b9cc84" />
+      <rect x="8" y="20" width="27" height="19" rx="3.5" fill="#f2efe4" />
+      <path d="M9.5 22 L21.5 31 L33.5 22" fill="none" stroke="#1d4a3c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

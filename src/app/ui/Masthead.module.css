@@ -1,0 +1,6 @@
+/* A soft shadow under the words keeps them readable on a bright noon sky as well as at night. */
+.masthead { position: relative; overflow: hidden; margin: 0 -16px 18px; padding: calc(env(safe-area-inset-top) + 12px) 20px 0; height: calc(196px + env(safe-area-inset-top)); color: #fffdf5; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 2px 14px rgba(0, 0, 0, 0.18); }
+.scene { position: absolute; inset: 0; }
+.top { position: relative; display: flex; align-items: center; justify-content: space-between; height: 38px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 253, 245, 0.9); }
+.masthead h1 { position: relative; margin-top: 10px; font-size: 36px; font-weight: 600; line-height: 1.05; }

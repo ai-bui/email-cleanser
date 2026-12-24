@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Art, Avatar, Logo } from './art';
-import { Banner } from './Banner';
+import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { MailIcon, ScanIcon, SearchIcon, TagIcon } from './icons';
+import { CategoriesIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
 import { Label } from './Label';
 import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, without } from './labeling';
-import type { Run } from './rules';
+import { Masthead, useSkyBar } from './Masthead';
+import { loadRules, type Run } from './rules';
 import { Sheet } from './Sheet';
 import { Sort } from './Sort';
 import styles from './App.module.css';
@@ -30,7 +30,13 @@ const QUICK: { name: string; q: string }[] = [
   { name: 'Attachments', q: 'has:attachment' },
 ];
 
-const TITLES: Record<Tab, string> = { mail: 'Mail', sort: 'Scan', label: 'Label' };
+// The tabs run in the order you'd use them the first time, and the day passes as you go: noon, sunset, then night.
+// Each tab's button in the bar takes a tint from its sky.
+const TABS: { id: Tab; name: string; mood: MoodName; tint: string; tone: string; icon: React.ReactNode }[] = [
+  { id: 'mail', name: 'Mail', mood: 'day', tint: '#d6e9f6', tone: '#1c5f9e', icon: <MailIcon /> },
+  { id: 'sort', name: 'Categories', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <CategoriesIcon /> },
+  { id: 'label', name: 'Label', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <TagIcon /> },
+];
 
 /** Which heading an email sits under, so a long list reads in chunks. */
 function groupOf(ms: number): string {
@@ -55,6 +61,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('mail');
+  const [kept, setKept] = useState(0);
   const [toast, setToast] = useState<{ text: string; run?: Run } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [menu, setMenu] = useState(false);
@@ -63,7 +70,10 @@ export function App() {
 
   useEffect(() => {
     fetch('/api/me').then((r) => r.json()).then((j) => setMe(j.email));
+    setKept(loadRules().length);
   }, []);
+
+  useSkyBar(me ? TABS.find((t) => t.id === tab)!.mood : 'sunset');
 
   const load = useCallback(async (query: string, label: string, page?: string) => {
     const id = ++run.current;
@@ -93,6 +103,12 @@ export function App() {
   useEffect(() => {
     if (me) load(q, labelId);
   }, [me, q, labelId, load]);
+
+  // A new tab starts at the top, under the forest, rather than wherever the last one was scrolled to.
+  const go = (t: Tab) => {
+    setTab(t);
+    window.scrollTo({ top: 0 });
+  };
 
   // Starts the download as soon as a finger lands, which is usually 100ms or more before the tap finishes.
   const fetchBody = useCallback((m: Msg) => {
@@ -148,13 +164,22 @@ export function App() {
   if (!me) {
     const err = typeof window !== 'undefined' ? new URLSearchParams(location.search).get('error') : null;
     return (
-      <main className={`${styles.page} ${styles.login}`}>
-        <div className={styles.scene}><Art seed="login" /></div>
-        <div className={styles.mark}><Logo size={76} /></div>
-        <h1 className={styles.mega}>Email <span>Cleanser</span></h1>
-        <p className={styles.tag}>Sort Gmail with labels. Never deletes.</p>
-        {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
-        <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign In With Google</a>
+      <main className={styles.login}>
+        <div className={styles.loginScene}><Scene seed="welcome" mood="sunset" height={250} depth={1.3} /></div>
+        <div className={styles.loginHead}>
+          <Logo size={52} />
+          <h1 className="serif">Email Cleanser</h1>
+          <p>Sort Gmail into tidy labels.</p>
+        </div>
+        <div className={styles.loginBody}>
+          <ul className={styles.promises}>
+            <li><TagIcon /><span><b>Sorted With Labels</b><small>Groups mail by sender and kind.</small></span></li>
+            <li><ShieldIcon /><span><b>Never Deletes</b><small>Junk gets a To Delete label instead.</small></span></li>
+            <li><UndoIcon /><span><b>Undo Any Run</b><small>Your last three runs, one tap each.</small></span></li>
+          </ul>
+          {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
+          <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign In With Google</a>
+        </div>
       </main>
     );
   }
@@ -167,7 +192,14 @@ export function App() {
   // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted.
   const reviewQ = without(sorted.map((l) => l.name));
   const pick = (id: string) => { setQ(''); setTyped(''); setLabelId(id); };
+  const search = (query: string) => { setLabelId(''); setTyped(query); setQ(query); };
   const chip = (on: boolean) => `chip ${on ? 'chipOn' : ''}`;
+  const short = (name: string) => name.replace('Cleanser/', '');
+
+  // Says what the list is showing, so a pile, a filter, and a typed search all read the same way.
+  const viewName = labelId
+    ? short(labels.find((l) => l.id === labelId)?.name ?? 'Label')
+    : !q ? 'All Mail' : q === reviewQ ? 'Review' : QUICK.find((c) => c.q === q)?.name ?? `“${q}”`;
 
   const groups: { name: string; items: Msg[] }[] = [];
   for (const m of msgs) {
@@ -175,46 +207,47 @@ export function App() {
     if (groups.at(-1)?.name === g) groups.at(-1)!.items.push(m);
     else groups.push({ name: g, items: [m] });
   }
+  const current = TABS.find((t) => t.id === tab)!;
 
   return (
     <main className={styles.page}>
-      <Banner
-        seed={tab}
-        title={TITLES[tab]}
-        right={<button className={styles.me} aria-label="Account" onClick={() => setMenu(true)}><Avatar name={me} size={36} /></button>}
+      <Masthead
+        mood={current.mood}
+        title={current.name}
+        right={<button className={styles.me} aria-label="Account" onClick={() => setMenu(true)}><Avatar name={me} size={32} /></button>}
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort onSignedOut={() => setMe(null)} onSearch={(query) => { setLabelId(''); setTyped(query); setQ(query); setTab('mail'); }} />
+        <Sort onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
-        <Label active={tab === 'label'} onSignedOut={() => setMe(null)} onGoSort={() => setTab('sort')} />
+        <Label active={tab === 'label'} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} />
       </div>
 
       <div hidden={tab !== 'mail'}>
         <form className={styles.search} onSubmit={(e) => { e.preventDefault(); setLabelId(''); setQ(typed.trim()); }}>
           <SearchIcon />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
         </form>
 
         {sorted.length > 0 && (
           <div className={styles.piles}>
-            <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => { setLabelId(''); setTyped(reviewQ); setQ(reviewQ); }}>
-              <span className={styles.pileArt}><Art seed="Review" /></span><span className={styles.pileName}>Review</span>
-            </button>
-            {sorted.map((l) => (
-              <button key={l.id} className={`${styles.pile} ${labelId === l.id ? styles.pileOn : ''}`} onClick={() => pick(l.id)}>
-                <span className={styles.pileArt}><Art seed={l.name} /></span>
-                <span className={styles.pileCount}>{(l.count ?? 0).toLocaleString()}</span>
-                <span className={styles.pileName}>{l.name.replace('Cleanser/', '')}</span>
+              <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
+                <span className={styles.pileTop}><Blaze name="Review" size={11} /><span className={styles.pileCount}>Unsorted</span></span>
+                <span className={styles.pileName}>Review</span>
               </button>
-            ))}
+              {sorted.map((l) => (
+                <button key={l.id} className={`${styles.pile} ${labelId === l.id ? styles.pileOn : ''}`} onClick={() => pick(l.id)}>
+                  <span className={styles.pileTop}><Blaze name={l.name} size={11} /><span className={styles.pileCount}>{(l.count ?? 0).toLocaleString()}</span></span>
+                  <span className={styles.pileName}>{short(l.name)}</span>
+                </button>
+              ))}
           </div>
         )}
 
         <div className={styles.chips}>
           {QUICK.map((c) => (
-            <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => { setLabelId(''); setTyped(c.q); setQ(c.q); }}>{c.name}</button>
+            <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => search(c.q)}>{c.name}</button>
           ))}
           {userLabels.map((l) => (
             <button key={l.id} className={chip(labelId === l.id)} onClick={() => pick(l.id)}>{l.name}</button>
@@ -223,21 +256,25 @@ export function App() {
 
         {error && <p className="error">{error}</p>}
         <div className={styles.countRow}>
-          <span className="muted">{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} emails`}</span>
-          {q && !labelId && estimate > 0 && <button className="btn btnSoft btnSmall" onClick={markAll}>Mark All To Delete</button>}
+          <span className={styles.view}>
+            <b className="serif">{viewName}</b>
+            <span>{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}`}</span>
+          </span>
+          {q && !labelId && estimate > 0 && <button className="btn btnBerry btnSmall" onClick={markAll}>Mark All To Delete</button>}
         </div>
 
+        {!busy && !error && msgs.length === 0 && <p className={styles.none}>Nothing here.</p>}
         {groups.map((g, gi) => (
           <section key={`${gi}-${g.name}`} className={styles.group}>
-            <h3>{g.name}</h3>
+            <h3 className="eyebrow">{g.name}</h3>
             <ul>
               {g.items.map((m) => (
                 <li key={m.id}>
                   <button className={`${styles.row} ${m.unread ? styles.unread : ''}`} onPointerDown={() => fetchBody(m)} onClick={() => show(m)}>
-                    <Avatar name={m.fromName} size={44} />
+                    <Avatar name={m.fromName} size={40} />
                     <span className={styles.text}>
                       <span className={styles.top}><span className={styles.from}>{m.fromName}</span><span className={styles.when}>{when(m.date)}</span></span>
-                      <span className={styles.subject}>{m.subject}</span>
+                      <span className={styles.subject}>{m.subject || '(No Subject)'}</span>
                       <span className={styles.snippet}>{m.snippet}</span>
                     </span>
                   </button>
@@ -246,18 +283,24 @@ export function App() {
             </ul>
           </section>
         ))}
-        {next && <button className="btn btnSoft btnWide" disabled={busy} onClick={() => load(q, labelId, next)}>{busy ? 'Loading…' : 'Load More'}</button>}
+        {next && <button className={`btn btnWide ${styles.more}`} disabled={busy} onClick={() => load(q, labelId, next)}>{busy ? 'Loading…' : 'Load More'}</button>}
       </div>
 
       <nav className={styles.nav}>
-        {([['mail', 'Mail', <MailIcon key="m" />], ['sort', 'Scan', <ScanIcon key="s" />], ['label', 'Label', <TagIcon key="l" />]] as const).map(([id, name, icon]) => (
-          <button key={id} className={tab === id ? styles.navOn : ''} onClick={() => setTab(id)}>{icon}<span>{name}</span></button>
+        {TABS.map((t) => (
+          <button key={t.id} className={tab === t.id ? styles.navOn : ''} style={{ '--tint': t.tint, '--tone': t.tone } as React.CSSProperties} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
+            <span className={styles.navIcon}>
+              {t.icon}
+              {t.id === 'label' && kept > 0 && <i className={styles.badge} aria-label={`${kept} kept`}>{kept}</i>}
+            </span>
+            <span>{t.name}</span>
+          </button>
         ))}
       </nav>
 
       {open && (
-        <Sheet title={open.fromName} onClose={() => setOpen(null)} actions={<button className="btn btnGold btnSmall" onClick={() => mark([open.id])}>To Delete</button>}>
-          <h3 className={styles.mailSubject}>{open.subject}</h3>
+        <Sheet title={open.fromName} onClose={() => setOpen(null)} actions={<button className="btn btnBerry btnSmall" onClick={() => mark([open.id])}>Mark To Delete</button>}>
+          <h3 className={`serif ${styles.mailSubject}`}>{open.subject || '(No Subject)'}</h3>
           <p className="muted">{open.fromAddress} · {new Date(open.date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</p>
           <pre className={styles.body}>{open.body}</pre>
         </Sheet>
@@ -266,9 +309,10 @@ export function App() {
       {menu && (
         <Sheet title="Account" onClose={() => setMenu(false)}>
           <div className={styles.account}>
-            <Avatar name={me} size={56} />
-            <b>{me}</b>
+            <Avatar name={me} size={52} />
+            <span><small className="eyebrow">Signed In As</small><b>{me}</b></span>
           </div>
+          <p className={styles.fine}>Only adds and removes its own labels. Never deletes.</p>
           <button className="btn btnWide" onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => { setMenu(false); setMe(null); })}>Sign Out</button>
         </Sheet>
       )}
@@ -276,8 +320,8 @@ export function App() {
       {toast && (
         <div className={styles.toast} role="status">
           <span>{toast.text}</span>
-          {toast.run && <button onClick={() => undoToast(toast.run!)}>Undo</button>}
-          <button aria-label="Dismiss" onClick={() => setToast(null)}>×</button>
+          {toast.run && <button className={styles.undo} onClick={() => undoToast(toast.run!)}>Undo</button>}
+          <button className={styles.dismiss} aria-label="Dismiss" onClick={() => setToast(null)}>×</button>
         </div>
       )}
     </main>
