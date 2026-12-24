@@ -167,8 +167,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       return true;
     });
 
-  // After a scan, Claude gathers its company senders into broad groups (only their domains and names are sent). Until it
-  // answers, or if it can't, the suggestions stay sender by sender, so a scan never waits on it or breaks because of it.
+  // After a scan, Claude gathers its company senders into broad groups (only their domains and names are sent). If it
+  // fails or has nothing to group, the suggestions stay sender by sender, so a scan never breaks because of it.
   const group = async (got: MessageSummary[], total: number) => {
     const senders = sendersOf(got);
     if (!senders.length) return;
@@ -333,11 +333,20 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
   const left = scanMinutes(progress.of - progress.done);
 
+  // The list waits for Claude's groups, so it doesn't show one row per sender and then reshuffle a few seconds later.
+  const thinking = phase === 'done' && grouping === 'busy';
+
   return (
     <section>
-      {phase !== 'done' && (
+      {(phase !== 'done' || thinking) && (
         <div className={`card ${styles.hero}`}>
-          {phase === 'scanning' ? (
+          {thinking ? (
+            <>
+              <h2 className="serif">Grouping Your Senders…</h2>
+              <div className="progress"><div style={{ width: '100%' }} /></div>
+              <p className="muted"><span className="spinner" />Claude is sorting companies into labels.</p>
+            </>
+          ) : phase === 'scanning' ? (
             <>
               <h2 className="serif">Reading Your Mail…</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
@@ -417,7 +426,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         <button className="btn" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
       </div>
 
-      {result && (
+      {result && !thinking && (
         <>
           <div className={styles.head}>
             <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}</span></h3>
@@ -428,7 +437,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
             </span>
           </div>
-          {grouping === 'busy' && <p className={`muted ${styles.unfit}`}><span className="spinner" />Grouping senders into labels…</p>}
           {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.</p>}
           <ul className={`card ${styles.list}`}>
             {cats.map((c) => {
