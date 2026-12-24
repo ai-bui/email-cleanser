@@ -11,7 +11,7 @@ import { Confirm } from './Confirm';
 import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, markToDelete, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { loadRules, type Run } from './rules';
-import { Sheet } from './Sheet';
+import { Sheet, sheetPops } from './Sheet';
 import { Sort } from './Sort';
 import { Toast } from './Toast';
 import { Steps } from './Steps';
@@ -148,6 +148,24 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
+  // Jumping from a Labels row to its mail adds a history step, so the phone's Back returns to the open row.
+  const leaveSort = () => {
+    history.replaceState({ ...history.state, tab: 'sort', y: window.scrollY }, '');
+    history.pushState({ ...history.state, tab: 'mail', y: 0 }, '');
+  };
+
+  useEffect(() => {
+    const back = (e: PopStateEvent) => {
+      if (sheetPops.has(e)) return;
+      const s = e.state as { tab?: Tab; y?: number } | null;
+      if (!s?.tab) return;
+      setTab(s.tab);
+      requestAnimationFrame(() => window.scrollTo({ top: s.y ?? 0 }));
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
   // Starts the download as soon as a finger lands, which is usually 100ms or more before the tap finishes.
   const fetchBody = useCallback((m: Msg) => {
     let p = bodies.current.get(m.id);
@@ -283,7 +301,7 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query, true); go('mail'); }} />
+        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { leaveSort(); search(query, true); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
         <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} />

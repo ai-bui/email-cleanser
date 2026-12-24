@@ -19,10 +19,19 @@ const hold = () => {
   held = true;
 };
 
+/** Back presses a sheet used up, so other history listeners (the tabs) leave them alone. */
+export const sheetPops = new WeakSet<Event>();
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    if (skip) return void skip--;
+  // Added when this file loads, before any component's listener, so it always sees a Back press first.
+  window.addEventListener('popstate', (e) => {
+    if (skip) {
+      skip--;
+      sheetPops.add(e);
+      return;
+    }
     if (!held) return;
+    sheetPops.add(e);
     held = false;
     stack.at(-1)?.();
     // A sheet underneath is still open, so put the entry back for the next Back.

@@ -1,5 +1,5 @@
 // Browser side of labeling: finds the emails, makes the labels, and applies them a thousand at a time. Every write
-// goes through /api/label/apply, whose wrapper only ever adds or removes our own labels.
+// goes through /api/label/apply, whose wrapper only ever adds or removes labels people made, never system ones.
 import { countOf, dropRun, pushRun, type Run } from './rules';
 
 export const PARENT = 'Cleanser';
@@ -37,11 +37,15 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
 /** A Gmail search that leaves out every Cleanser label that exists. Listed one by one, so it never depends on how Gmail treats nested labels. */
 export const without = (names: string[]) => names.map((n) => `-label:"${n}"`).join(' ');
 
-/** Names of the labels this app has made so far, To Delete included. */
-export async function cleanserLabels(): Promise<string[]> {
-  const r = await call<{ labels: { name: string }[] }>('/api/labels');
-  return r.labels.map((l) => l.name).filter((n) => n.startsWith(`${PARENT}/`));
+export type CountedLabel = { id: string; name: string; type: string; count: number };
+
+/** Every Gmail label with how many emails it holds. Ours always come counted; yours only with `all`, since that takes a call each. */
+export async function countedLabels(all = false): Promise<CountedLabel[]> {
+  const r = await call<{ labels: (Omit<CountedLabel, 'count'> & { count?: number })[] }>(`/api/labels${all ? '?all=1' : ''}`);
+  return r.labels.map((l) => ({ ...l, count: l.count ?? 0 }));
 }
+
+export const isOurs = (name: string) => name.startsWith(`${PARENT}/`);
 
 /** Every email id matching a Gmail search, a page of 500 at a time. */
 export async function gather(q: string, onProgress?: (found: number) => void, cap = 20000): Promise<string[]> {
@@ -88,7 +92,9 @@ const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emai
 /** What an undo would do, in words, for the "are you sure" screen. */
 export const undoWords = (run: Run) => {
   const label = run.entries.length > 1 ? 'labels' : 'label';
-  return run.removed ? `Puts the ${label} back on ${emails(countOf(run))}.` : `Takes the ${label} off ${emails(countOf(run))}. Nothing is deleted.`;
+  if (run.removed) return `Puts the ${label} back on ${emails(countOf(run))}.`;
+  const moved = run.entries.some((e) => e.old?.some((o) => o.ids.length));
+  return `Takes the ${label} off ${emails(countOf(run))}${moved ? ', and emails that moved from an older label get it back' : ''}. Nothing is deleted.`;
 };
 
 /** What an undo did, for the message afterwards. Both Undo buttons say the same thing. */
@@ -99,6 +105,8 @@ export async function undoRun(run: Run, onProgress?: (done: number) => void) {
   for (const e of run.entries) {
     // Undoing a run that added a label takes it off again; undoing one that removed it puts it back.
     await change(e.ids, run.removed ? [e.labelId] : [], run.removed ? [] : [e.labelId], (n) => onProgress?.(done + n));
+    // Emails this run moved from an older label go back to it.
+    for (const o of e.old ?? []) if (o.ids.length) await change(o.ids, [o.labelId], []);
     done += e.ids.length;
   }
   dropRun(run.at);

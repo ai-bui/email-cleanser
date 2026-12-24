@@ -4,7 +4,7 @@
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 // Every request the app is allowed to make: method plus a path pattern. Reads, making our own labels, and adding or
-// removing our own labels. There is no path here for trash, delete, or moving mail between folders.
+// removing labels people made (ours, or yours when you ask). There is no path here for trash, delete, or moving mail between folders.
 const ALLOWED: [method: string, path: RegExp][] = [
   ['GET', /^\/profile$/],
   ['GET', /^\/labels$/],
@@ -235,27 +235,6 @@ export async function listLabels(token: string, doFetch: Fetch = fetch): Promise
 /** One label with its email count, for showing how big each sorted pile is. */
 export async function getLabel(token: string, id: string, doFetch: Fetch = fetch) {
   return gmailFetch<Label & { messagesTotal?: number }>(token, 'GET', `/labels/${id}`, {}, doFetch);
-}
-
-/** Ids of up to `maxPages` x 500 messages, newest first, and whether there were more. Ids are cheap to list. */
-export async function listIds(token: string, maxPages = 10, doFetch: Fetch = fetch) {
-  const ids: string[] = [];
-  let pageToken: string | undefined;
-  let more = false;
-  for (let i = 0; i < maxPages; i++) {
-    const query: Record<string, string> = { maxResults: '500', fields: 'messages/id,nextPageToken' };
-    if (pageToken) query.pageToken = pageToken;
-    const page = await gmailFetch<{ messages?: { id: string }[]; nextPageToken?: string }>(token, 'GET', '/messages', query, doFetch);
-    for (const m of page.messages ?? []) ids.push(m.id);
-    pageToken = page.nextPageToken;
-    if (!pageToken) break;
-    more = i === maxPages - 1;
-  }
-  return { ids, more };
-}
-
-export async function getTotal(token: string, doFetch: Fetch = fetch): Promise<number> {
-  return (await gmailFetch<{ messagesTotal?: number }>(token, 'GET', '/profile', {}, doFetch)).messagesTotal ?? 0;
 }
 
 /** One page of up to 500 ids for a Gmail search, for building up the full list a few pages at a time. */

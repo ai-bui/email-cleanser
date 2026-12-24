@@ -47,7 +47,6 @@
 /* The name gets the whole width; Cancel and Save share the row under it. */
 .rename { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rename input { grid-column: 1 / -1; }
-.remove { color: var(--berry); }
 
 .emails li { border-bottom: 1px solid var(--line); }
 .mailRow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 2px; background: none; border: 0; text-align: left; color: inherit; font: inherit; }

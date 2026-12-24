@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
-import { propose } from '@/lib/categorize';
+import { pickSample, propose } from '@/lib/categorize';
 import { groupOf, sendersOf, type Grouping } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
@@ -210,32 +210,23 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     clearScan();
     setSaved(null);
     try {
-      let ids: string[];
-      let planTotal = 0;
+      // Every scan first lists the mailbox (ids only, 500 at a time, up to 20,000), so a sample can be drawn from all of
+      // it. Listing happens here rather than on the server, so the count climbs on screen instead of sitting at zero.
+      setStatus('Looking through your mail');
+      const all = await gather('', (found) => setProgress({ done: found, of: 0 }));
+      setTotal(all.length);
+      let ids = all;
       if (size === 0) {
-        // Everything: list every id, then read them all. Takes a few minutes because Gmail limits how fast we can read.
-        setStatus('Listing your mail');
-        ids = await gather('', (found) => setProgress({ done: found, of: 0 }));
-        setTotal(ids.length);
-        planTotal = ids.length;
-        // Listing is quick, so the real count is known before the slow part. Ask first if reading will take a while.
         // Reading everything is the one scan whose length isn't known up front, so it always asks, with the real count.
-        if (!(await new Promise<boolean>((answer) => setLongAsk({ emails: ids.length, answer })))) {
+        if (!(await new Promise<boolean>((answer) => setLongAsk({ emails: all.length, answer })))) {
           setPhase('idle');
           showLast();
           return;
         }
       } else {
-        const planRes = await fetch(`/api/scan/plan?size=${size}`).catch(() => null);
-        if (!planRes) throw new Error(OFFLINE);
-        if (planRes.status === 401) return onSignedOut();
-        if (!planRes.ok) throw new Error(await errorOf(planRes, 'Could not start the scan.'));
-        const plan: { ids: string[]; total: number } = await planRes.json();
-        ids = plan.ids;
-        setTotal(plan.total);
-        planTotal = plan.total;
+        ids = pickSample(all, size);
       }
-      await read(ids, [], 0, planTotal, size);
+      await read(ids, [], 0, all.length, size);
     } catch (e) {
       failScan(e);
     }
@@ -351,7 +342,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <h2 className="serif">Reading Your Mail…</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
-                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
+                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{status}{progress.done ? ` · ${progress.done.toLocaleString()} emails` : '…'}</>}
               </p>
               {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
               {progress.of > 0 && (
@@ -410,9 +401,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 {isOpen && (
                   <div className={styles.panel}>
                     <div className={styles.actions}>
-                      <button className="btn btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
-                      <button className="btn btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
-                      <button className={`btn btnSmall ${styles.remove}`} onClick={() => removeCustom(d)}>Remove</button>
+                      <button className="btn btnSoft btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
+                      <button className="btn btnSoft btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
+                      <button className="btn btnBerry btnSmall" onClick={() => removeCustom(d)}>Remove</button>
                     </div>
                   </div>
                 )}
@@ -469,9 +460,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                         </form>
                       ) : (
                         <div className={styles.actions}>
-                          <button className="btn btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
-                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
-                          <button className="btn btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
+                          <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
+                          <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
+                          <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                         </div>
                       )}
                     </div>

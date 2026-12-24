@@ -7,22 +7,41 @@ import { ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
-import { PARENT, SignedOut, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
+import { PARENT, SignedOut, TO_DELETE, change, countedLabels, ensure, gather, isOurs, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
-import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule } from './rules';
+import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
-type Group = { key: string; name: string; labelName: string; ids: string[] };
+// `old` is the labels an earlier run put on some of these emails, which come off as this one goes on.
+type Group = { key: string; name: string; labelName: string; ids: string[]; old: UndoEntry[] };
 type Plan = { groups: Group[] };
 
+const shortName = (name: string) => name.replace(`${PARENT}/`, '');
 const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const n = (x: number) => x.toLocaleString();
+const movedOf = (old: UndoEntry[] = []) => old.reduce((s, o) => s + o.ids.length, 0);
+
+/** Adds one email's old labels to a group's list, one entry per label. */
+function addOld(old: UndoEntry[], id: string, labels: { id: string; name: string }[]) {
+  for (const l of labels) {
+    const e = old.find((o) => o.labelId === l.id);
+    if (e) e.ids.push(id);
+    else old.push({ labelId: l.id, name: l.name, ids: [id] });
+  }
+}
+
+/** The part of a group's old labels that belongs to the emails done so far. */
+const oldFor = (old: UndoEntry[] = [], done: string[]) => {
+  const set = new Set(done);
+  return old.map((o) => ({ ...o, ids: o.ids.filter((id) => set.has(id)) })).filter((o) => o.ids.length);
+};
 
 export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void; onApplied: () => void }) {
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
   const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
+  const [yours, setYours] = useState<OnMailLabel[]>([]);
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
@@ -45,16 +64,18 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     refreshLabels();
   }, [active, rev]);
 
-  // The labels this app has put on your mail, with how many emails hold each.
+  // The labels on your mail, ours and yours, with how many emails hold each. Removing only takes a label off emails;
+  // the label itself stays in Gmail. Empty ones are hidden, since there's nothing left to remove.
   const refreshLabels = () =>
-    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j: { labels: { id: string; name: string; count?: number }[] }) =>
-      // Removing only takes a label off emails; the label itself stays in Gmail. Hide the empty ones so there's nothing left to remove.
-      setOnMail(j.labels.filter((l) => l.name.startsWith(`${PARENT}/`) && (l.count ?? 0) > 0).map((l) => ({ id: l.id, name: l.name, count: l.count ?? 0 }))),
-    ).catch(() => {});
+    countedLabels(true).then((all) => {
+      const used = all.filter((l) => l.count > 0).map(({ id, name, count, type }) => ({ id, name, count, type }));
+      setOnMail(used.filter((l) => isOurs(l.name)));
+      setYours(used.filter((l) => l.type === 'user' && !isOurs(l.name) && l.name !== PARENT));
+    }).catch(() => {});
 
   // Takes one of our labels off every email that has it. The label itself stays in Gmail, and the run can be undone.
   const strip = async (l: OnMailLabel) => {
-    const short = l.name.replace(`${PARENT}/`, '');
+    const short = shortName(l.name);
     setPhase('removing');
     setError('');
     setStatus(short);
@@ -88,9 +109,15 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setError('');
     setPlan(null);
     try {
-      // Mail that already has one of our labels (To Delete included) is left alone, so each email keeps one label and
-      // undoing this run never takes off a label an earlier run put on. To re-sort, remove the old label first.
-      const base = without(await cleanserLabels());
+      // Each email keeps one label from this app, the newest. So mail an earlier run labeled moves to the new label, and
+      // undoing this run puts its old one back. To Delete is a choice you made by hand, so that mail is left alone.
+      const ours = (await countedLabels()).filter((l) => isOurs(l.name));
+      const base = without(ours.filter((l) => l.name === TO_DELETE).map((l) => l.name));
+      const had = new Map<string, { id: string; name: string }[]>();
+      for (const l of ours.filter((l) => l.name !== TO_DELETE && l.count > 0)) {
+        setStatus(`Checking ${shortName(l.name)}`);
+        for (const id of await gather(`label:"${l.name}"`)) had.set(id, [...(had.get(id) ?? []), { id: l.id, name: l.name }]);
+      }
       const claimed = new Set<string>();
       const groups: Group[] = [];
       const ordered = [...rules].sort((a, b) => rankOf(a.key) - rankOf(b.key));
@@ -98,12 +125,18 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         setStatus(r.name);
         const labelName = labelNameFor(r.name);
         const found = await gather(`(${r.q}) ${base}`);
-        const ids = found.filter((id) => !claimed.has(id));
-        ids.forEach((id) => claimed.add(id));
+        const mine = found.filter((id) => !claimed.has(id));
+        mine.forEach((id) => claimed.add(id));
         // Two picks with the same name (a renamed suggestion and your own label, say) fill one Gmail label, so they share a row.
-        const same = groups.find((g) => g.labelName === labelName);
-        if (same) same.ids.push(...ids);
-        else groups.push({ key: r.key, name: r.name, labelName, ids });
+        let g = groups.find((x) => x.labelName === labelName);
+        if (!g) groups.push((g = { key: r.key, name: r.name, labelName, ids: [], old: [] }));
+        for (const id of mine) {
+          const before = had.get(id) ?? [];
+          // Already under this label, so there's nothing to change.
+          if (before.some((l) => l.name === labelName)) continue;
+          g.ids.push(id);
+          addOld(g.old, id, before);
+        }
       }
       setPlan({ groups });
       setPhase('ready');
@@ -121,7 +154,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   // Starting an apply saves the whole plan first, so an interruption can be carried on from where it stopped.
   const apply = async () => {
     if (!plan) return;
-    const todo = plan.groups.filter((g) => g.ids.length).map((g) => ({ labelName: g.labelName, ids: g.ids }));
+    const todo = plan.groups.filter((g) => g.ids.length).map((g) => ({ labelName: g.labelName, ids: g.ids, old: g.old }));
     const next: Job = { at: Date.now(), todo };
     saveJob(next);
     setJob(next);
@@ -143,15 +176,17 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       const entries: Run['entries'] = [];
       let done = 0;
       for (const t of j.todo) {
-        setStatus(t.labelName.replace(`${PARENT}/`, ''));
+        setStatus(shortName(t.labelName));
         const start = prior.find((e) => e.name === t.labelName)?.ids.length ?? 0;
+        // Taking off a label an email doesn't have does nothing, so each batch can drop every old label in the group.
         const finished = await change(
           t.ids.slice(start),
           [map[t.labelName]],
-          [],
+          (t.old ?? []).map((o) => o.labelId),
           (k) => {
             setFraction((done + start + k) / total);
-            pushRun({ at: j.at, what: 'Applied Labels', entries: [...entries, { labelId: map[t.labelName], name: t.labelName, ids: t.ids.slice(0, start + k) }] });
+            const ids = t.ids.slice(0, start + k);
+            pushRun({ at: j.at, what: 'Applied Labels', entries: [...entries, { labelId: map[t.labelName], name: t.labelName, ids, old: oldFor(t.old, ids) }] });
           },
           () => pause.current,
         );
@@ -161,7 +196,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           return onToast('Paused. You can pick up where it stopped.');
         }
         done += t.ids.length;
-        entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids });
+        entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids, old: t.old });
       }
       const run: Run = { at: j.at, what: 'Applied Labels', entries };
       pushRun(run);
@@ -203,6 +238,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
   const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
   const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
+  const planMoved = plan ? plan.groups.reduce((s, g) => s + movedOf(g.old), 0) : 0;
 
   // The "are you sure" screens for undoing a run and for taking a label off every email.
   const asks = (
@@ -239,8 +275,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       )}
       {removeAsk && (
         <Confirm
-          title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{removeAsk.name.replace(`${PARENT}/`, '')}</span>?</>}
-          body={`Takes this label off about ${n(removeAsk.count)} emails. Nothing is deleted, and you can undo it.`}
+          title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{shortName(removeAsk.name)}</span>?</>}
+          body={`Takes this label off about ${n(removeAsk.count)} emails. The label stays in Gmail, nothing is deleted, and you can undo it.`}
           action="Remove"
           tone="berry"
           onCancel={() => setRemoveAsk(null)}
@@ -263,7 +299,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         </div>
         {error && <p className="error">{error}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
-        <OnMail labels={onMail} onRemove={setRemoveAsk} />
+        <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />
+        <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />
         {asks}
       </section>
     );
@@ -276,7 +313,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
-          <p className={styles.small}>Mail that already has a label from this app is left alone.</p>
+          <p className={styles.small}>Mail with an older label from this app moves to the new one. To Delete mail is left alone.</p>
           <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
       )}
@@ -293,7 +330,11 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {plan && phase === 'ready' && (
         <div className={`card ${styles.card}`}>
           <p className={`serif ${styles.total}`}>{n(planTotal)} <span>emails to label</span></p>
-          <p className={styles.small}>{planTotal ? `Nothing has changed in Gmail yet. Applying takes ${minutesWords(applyMinutes(planTotal))}.` : 'Nothing new to label. The matching mail already has a label.'}</p>
+          <p className={styles.small}>
+            {planTotal
+              ? `${planMoved ? `${n(planMoved)} of these move from an older label. ` : ''}Nothing has changed in Gmail yet. Applying takes ${minutesWords(applyMinutes(planTotal))}.`
+              : 'Nothing to change. The matching mail already has these labels.'}
+          </p>
           <ul className={styles.rows}>
             {plan.groups.map((g) => (
               <li key={g.key}><Blaze name={g.name} /><span>{g.name}</span><b>{n(g.ids.length)}</b></li>
@@ -308,7 +349,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
       {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
-      {!busy && !plan && <OnMail labels={onMail} onRemove={setRemoveAsk} />}
+      {!busy && !plan && <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />}
+      {!busy && !plan && <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />}
       {asks}
     </section>
   );
@@ -333,17 +375,17 @@ function Interrupted({ job, runs, onResume, onDiscard }: { job: Job; runs: Run[]
 
 type OnMailLabel = { id: string; name: string; count: number };
 
-/** Every label this app has put on your mail, each with a way to take it off all of those emails at once. */
-function OnMail({ labels, onRemove }: { labels: OnMailLabel[]; onRemove: (l: OnMailLabel) => void }) {
+/** Labels on your mail, each with a way to take it off all of those emails at once. */
+function OnMail({ title, labels, onRemove }: { title: string; labels: OnMailLabel[]; onRemove: (l: OnMailLabel) => void }) {
   if (!labels.length) return null;
   return (
     <div className={styles.runs}>
-      <h3 className="eyebrow">On Your Mail</h3>
+      <h3 className="eyebrow">{title}</h3>
       <ul className={`card ${styles.plain}`}>
         {labels.map((l) => (
           <li key={l.id}>
             <Blaze name={l.name} size={12} />
-            <span><b>{l.name.replace(`${PARENT}/`, '')}</b><small>{n(l.count)} emails</small></span>
+            <span><b>{shortName(l.name)}</b><small>{n(l.count)} {l.count === 1 ? 'email' : 'emails'}</small></span>
             <button className="btn btnSmall" onClick={() => onRemove(l)}>Remove</button>
           </li>
         ))}
@@ -352,7 +394,7 @@ function OnMail({ labels, onRemove }: { labels: OnMailLabel[]; onRemove: (l: OnM
   );
 }
 
-const short = (name: string) => name.replace(`${PARENT}/`, '');
+
 
 /** Runs saved before the wording changed say "Label Now" or "Apply Labels"; show them in the past tense like the rest. */
 const titleOf = (r: Run) => (r.what === 'Label Now' || r.what === 'Apply Labels' ? 'Applied Labels' : r.what);
@@ -380,7 +422,7 @@ function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => voi
                     <time>{when(r.at)}</time>
                   </span>
                   <span className={styles.tags}>
-                    {r.entries.map((e) => <span key={e.labelId} className={styles.tag}><Blaze name={e.name} size={9} />{short(e.name)}</span>)}
+                    {r.entries.map((e) => <span key={e.labelId} className={styles.tag}><Blaze name={e.name} size={9} />{shortName(e.name)}</span>)}
                   </span>
                 </span>
                 <span className={`${styles.chev} ${on ? styles.chevOpen : ''}`}><ChevronIcon /></span>
@@ -389,7 +431,7 @@ function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => voi
                 <div className={styles.runBody}>
                   <ul>
                     {r.entries.map((e) => (
-                      <li key={e.labelId}><Blaze name={e.name} size={11} /><span>{short(e.name)}</span><b>{n(e.ids.length)}</b></li>
+                      <li key={e.labelId}><Blaze name={e.name} size={11} /><span>{shortName(e.name)}</span><b>{n(e.ids.length)}</b></li>
                     ))}
                   </ul>
                   <div className={styles.runActions}>

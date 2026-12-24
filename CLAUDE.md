@@ -22,7 +22,7 @@ don't want gets a "To Delete" label and you delete it yourself in Gmail.
 2. Categories screen and "Scan Sample" proposing categories from sender, Gmail categories, and unsubscribe headers. After a scan, Claude (Haiku, `src/app/api/scan/group`) groups company senders into broad labels from their domain and display name only; never subjects, bodies, or personal addresses. Without it, suggestions stay one per sender.
 3. Rules, "Label Now" with preview and Undo, "To Review" and "To Delete" labels, all nested under one parent label.
 4. Later: Gmail filters for new mail.
-Scope is `gmail.modify` (never the full-access scope). Writes are only batchModify of our own `Label_` ids and labels under `Cleanser/`; the wrapper refuses system labels such as TRASH, SPAM, and INBOX.
+Scope is `gmail.modify` (never the full-access scope). Writes are only batchModify of `Label_` ids (ours, or yours when you tap Remove on the Apply tab) and making labels under `Cleanser/`; the wrapper refuses system labels such as TRASH, SPAM, and INBOX.
 Just the owner and one friend use it (Google "Testing" mode, so sign-in expires weekly). Friend has about 9k emails.
 
 ## How I like to work

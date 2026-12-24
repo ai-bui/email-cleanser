@@ -1,7 +1,8 @@
 import type { CustomDef } from '@/lib/customRule';
 // What the browser remembers: the categories you kept, and a short history of label runs so each can be undone.
 export type SavedRule = { key: string; name: string; q: string };
-export type UndoEntry = { labelId: string; name: string; ids: string[] };
+/** `old` lists the labels from an earlier run that came off these emails when this one went on, so undo can put them back. */
+export type UndoEntry = { labelId: string; name: string; ids: string[]; old?: UndoEntry[] };
 /** What one run changed, so it can be undone. A `removed` run took its labels off, so undoing puts them back. */
 export type Run = { at: number; what: string; entries: UndoEntry[]; removed?: boolean };
 
@@ -36,7 +37,7 @@ export const saveNames = (names: Record<string, string>) => localStorage.setItem
 
 // An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
 // How far it got is in the run saved under the same `at`.
-export type Job = { at: number; todo: { labelName: string; ids: string[] }[] };
+export type Job = { at: number; todo: { labelName: string; ids: string[]; old?: UndoEntry[] }[] };
 const JOB = 'cleanser.job';
 export const loadJob = (): Job | null => {
   try {

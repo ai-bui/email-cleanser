@@ -32,7 +32,7 @@ export function About({ onClose }: { onClose: () => void }) {
       <div className={styles.prose}>
         <p>Email Cleanser sorts Gmail into tidy labels. It suggests labels for your mail by sender and kind, and you pick which to apply.</p>
         <h3 className="eyebrow">Your Mail</h3>
-        <p>It only adds and removes its own labels. It can never delete, send, or edit an email.</p>
+        <p>It adds and removes its own labels, and takes yours off mail only when you tap Remove. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
         <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser. Nothing is stored on a server.</p>
       </div>

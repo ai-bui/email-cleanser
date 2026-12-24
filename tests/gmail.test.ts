@@ -86,12 +86,6 @@ test('a page of mail gets its sender and subject filled in', async () => {
   assert.equal(page.messages[0].unread, true);
 });
 
-test('listing ids and the account total are allowed reads', async () => {
-  const { listIds, getTotal } = await import('../src/lib/gmail.ts');
-  const fake = (async (url: string) => (String(url).includes('/profile') ? new Response('{"messagesTotal":9}') : new Response('{"messages":[{"id":"a"},{"id":"b"}]}'))) as unknown as typeof fetch;
-  assert.deepEqual(await listIds('t', 3, fake), { ids: ['a', 'b'], more: false });
-  assert.equal(await getTotal('t', fake), 9);
-});
 
 test('ensureLabels makes only the missing labels and returns their ids', async () => {
   const { ensureLabels } = await import('../src/lib/gmail.ts');
@@ -156,12 +150,14 @@ test('no more than a handful of requests are in flight at once', async () => {
   assert.ok(peak <= 6, `peak was ${peak}`);
 });
 
-test('listing ids follows every page up to the limit and says when there was more', async () => {
-  const { listIds } = await import('../src/lib/gmail.ts');
-  let calls = 0;
-  const fake = (async () => {
-    calls++;
-    return new Response(JSON.stringify({ messages: [{ id: `m${calls}` }], nextPageToken: `p${calls}` }));
+test('a page of ids for a search is an allowed read and passes on the next page', async () => {
+  const { listIdPage } = await import('../src/lib/gmail.ts');
+  let asked = '';
+  const fake = (async (url: string) => {
+    asked = String(url);
+    return new Response('{"messages":[{"id":"a"},{"id":"b"}],"nextPageToken":"p2"}');
   }) as unknown as typeof fetch;
-  assert.deepEqual(await listIds('t', 3, fake), { ids: ['m1', 'm2', 'm3'], more: true });
+  assert.deepEqual(await listIdPage('t', { q: 'in:inbox', pageToken: 'p1' }, fake), { ids: ['a', 'b'], next: 'p2' });
+  assert.match(asked, /maxResults=500/);
+  assert.match(asked, /pageToken=p1/);
 });
