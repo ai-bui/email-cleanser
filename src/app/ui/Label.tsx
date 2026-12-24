@@ -39,7 +39,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   // The labels this app has put on your mail, with how many emails hold each.
   const refreshLabels = () =>
     fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j: { labels: { id: string; name: string; count?: number }[] }) =>
-      setOnMail(j.labels.filter((l) => l.name.startsWith(`${PARENT}/`)).map((l) => ({ id: l.id, name: l.name, count: l.count ?? 0 }))),
+      // Removing only takes a label off emails; the label itself stays in Gmail. Hide the empty ones so there's nothing left to remove.
+      setOnMail(j.labels.filter((l) => l.name.startsWith(`${PARENT}/`) && (l.count ?? 0) > 0).map((l) => ({ id: l.id, name: l.name, count: l.count ?? 0 }))),
     ).catch(() => {});
 
   // Takes one of our labels off every email that has it. The label itself stays in Gmail, and the run can be undone.
