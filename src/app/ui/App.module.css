@@ -15,7 +15,7 @@
 
 .me { background: none; border: 1.5px solid rgba(244, 241, 230, 0.7); border-radius: 50%; padding: 1px; line-height: 0; }
 
-.search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); color: var(--faint); margin: -40px 0 18px; position: relative; }
+.search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); color: var(--faint); margin: 0 0 16px; position: relative; }
 .search:focus-within { box-shadow: 0 0 0 2px var(--needle), var(--shadow); }
 .search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); }
 .search input::placeholder { color: var(--faint); }

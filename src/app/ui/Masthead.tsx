@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Logo, Scene, skyTop, type MoodName } from './art';
+import { Scene, skyTop, type MoodName } from './art';
 import styles from './Masthead.module.css';
 
 /** Points the phone's status bar at the top of the current sky, so the picture runs to the edge of the screen. */
@@ -11,16 +11,15 @@ export function useSkyBar(mood: MoodName) {
   }, [mood]);
 }
 
-/** The forest across the top of each screen, at that screen's time of day, with its name over the sky. */
+/** A short strip of forest at that screen's time of day, with the screen's name sitting on the treetops. */
 export function Masthead({ mood, title, right }: { mood: MoodName; title: string; right?: React.ReactNode }) {
   return (
     <header className={styles.masthead}>
-      <div className={styles.scene}><Scene seed={mood} mood={mood} height={150} depth={0.62} /></div>
+      <div className={styles.scene}><Scene seed={mood} mood={mood} height={74} depth={0.5} /></div>
       <div className={styles.top}>
-        <span className={styles.brand}><Logo size={22} />Email Cleanser</span>
+        <h1 className="serif">{title}</h1>
         {right}
       </div>
-      <h1 className="serif">{title}</h1>
     </header>
   );
 }
