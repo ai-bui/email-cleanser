@@ -15,7 +15,7 @@ import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from
 import { OFFLINE, SignedOut, errorOf, gather } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
-import { clearScan, loadScan, saveScan, type SavedScan } from './scanStore';
+import { clearScan, loadResult, loadScan, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
 import { loadCustom, loadNames, loadRules, saveCustom, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
@@ -57,7 +57,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setRules(loadRules());
     setNames(loadNames());
     setCustoms(loadCustom());
-    loadScan().then((s) => { if (s && s.next < s.ids.length) setSaved(s); });
+    // The last finished scan's suggestions come back; a cut-off scan, if there is one, shows above them.
+    Promise.all([loadScan(), showLast()]).then(([s, had]) => {
+      if (s && s.next < s.ids.length) setSaved(s);
+      else if (had) setPhase('done');
+    });
   }, []);
 
   // Phones can close a page right after it is hidden, so save the scan's progress at that moment too.
@@ -149,6 +153,16 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     saveRules(nextRules);
   };
 
+  // Puts the last finished scan's suggestions back: on opening, and when a new scan is cancelled, paused, or fails.
+  const showLast = () =>
+    loadResult().then((r) => {
+      if (!r) return false;
+      setSample(r.got);
+      setTotal(r.total);
+      setResult(propose(r.got));
+      return true;
+    });
+
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
   const fetchBatch = async (batch: string[]): Promise<MessageSummary[]> => {
     for (let attempt = 0; ; attempt++) {
@@ -185,6 +199,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         // Reading everything is the one scan whose length isn't known up front, so it always asks, with the real count.
         if (!(await new Promise<boolean>((answer) => setLongAsk({ emails: ids.length, answer })))) {
           setPhase('idle');
+          showLast();
           return;
         }
       } else {
@@ -208,6 +223,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setError(e instanceof Error ? e.message : 'The scan stopped early.');
     setPhase('idle');
     loadScan().then((s) => { if (s && s.next < s.ids.length) setSaved(s); });
+    showLast();
   };
 
   // Reads the emails two batches at a time, from where `from` says. Progress is kept in the browser's database every so
@@ -261,10 +277,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       await saveScan(state());
       setSaved({ ...state(), savedAt: Date.now() });
       setPhase('idle');
+      showLast();
       return;
     }
     if (!got.length) throw new Error('No mail was read. Try again.');
     saveReadRate(got.length - had, Date.now() - began);
+    saveResult({ total: all, got });
     clearScan();
     setSaved(null);
     live.current = null;
@@ -293,8 +311,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setSaved(null);
   };
 
-  // The sample is a slice of the mailbox, so scale its share up to a rough size for the whole thing.
-  const estimate = (c: Category) => Math.max(c.count, Math.round(c.share * total));
+  // A label's share of what was scanned ranks the suggestions honestly; a whole-mailbox count from a sample would be a guess.
+  const percent = (f: number) => (f < 0.01 ? 'Under 1%' : `${Math.round(f * 100)}%`);
   const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
   const left = scanMinutes(progress.of - progress.done);
 
@@ -401,7 +419,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 <li key={c.key} className={on ? styles.on : ''}>
                   <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(c.key)}>
                     <Blaze name={nameOf(c)} />
-                    <span className={styles.text}><b>{nameOf(c)}</b><small>~{estimate(c).toLocaleString()} emails</small></span>
+                    <span className={styles.text}><b>{nameOf(c)}</b><small>{percent(c.share)} of scanned mail</small></span>
                     <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                   </button>
                   <button className={styles.keep} aria-pressed={on} aria-label={`Pick ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
@@ -417,7 +435,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                       ) : (
                         <div className={styles.actions}>
                           <button className="btn btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
-                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>{c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
+                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                         </div>
                       )}
@@ -427,6 +445,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               );
             })}
           </ul>
+          {/* Mail no suggestion fits is a hint to make your own label for it. */}
+          {result.unmatched > 0 && <p className={`muted ${styles.unfit}`}>{percent(result.unmatched / result.sampleSize)} of scanned mail fits no suggestion. New Label can sort it.</p>}
         </>
       )}
 

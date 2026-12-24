@@ -21,7 +21,7 @@ export function Help({ onClose }: { onClose: () => void }) {
           <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any recent run from the same tab.</p>
         </li>
       </ol>
-      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> On the Mail tab, mark junk To Delete, then delete it yourself in Gmail when you&rsquo;re ready. This app never deletes anything.</span></p>
+      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> On the Mail tab, mark junk To Delete. When you&rsquo;re ready, open the To Delete label, tap Open in Gmail, and delete it there. This app never deletes anything.</span></p>
     </Sheet>
   );
 }

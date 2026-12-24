@@ -30,6 +30,21 @@ async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRe
   }
 }
 
+// The last finished scan, so its suggestions are still there after the phone closes the app. Kept for a week, since
+// they describe patterns in your mail rather than exact counts.
+export type SavedResult = { savedAt: number; total: number; got: MessageSummary[] };
+const WEEK = 7 * DAY;
+
+export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, 'result'));
+export async function loadResult(): Promise<SavedResult | null> {
+  const r = (await run<SavedResult | undefined>('readonly', (st) => st.get('result'))) ?? null;
+  if (r && Date.now() - r.savedAt > WEEK) {
+    run('readwrite', (st) => st.delete('result'));
+    return null;
+  }
+  return r;
+}
+
 export const saveScan = (s: Omit<SavedScan, 'savedAt'>) => run('readwrite', (st) => st.put({ ...s, savedAt: Date.now() }, 'current'));
 export const clearScan = () => run('readwrite', (st) => st.delete('current'));
 export async function loadScan(): Promise<SavedScan | null> {

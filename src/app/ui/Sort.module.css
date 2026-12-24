@@ -12,6 +12,7 @@
 
 /* Category rows: the name opens details, the circle on the right keeps it. */
 .list { overflow: hidden; margin-bottom: 10px; }
+.unfit { margin: 0 4px 10px; }
 .list li { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); transition: background 0.15s; }
 .list li:last-child { border-bottom: 0; }
 .list li.on { background: color-mix(in srgb, var(--lichen) 45%, var(--card)); }

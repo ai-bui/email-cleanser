@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { rankOf } from '@/lib/categorize';
 import { Blaze } from './art';
-import { CheckIcon, ChevronIcon } from './icons';
+import { ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
-import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
+import { PARENT, SignedOut, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
 import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
@@ -21,7 +21,6 @@ const n = (x: number) => x.toLocaleString();
 export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void; onApplied: () => void }) {
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [skip, setSkip] = useState(true);
   const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
   const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
   const [status, setStatus] = useState('');
@@ -89,18 +88,16 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setError('');
     setPlan(null);
     try {
-      // Skipping leaves out any email that already has one of our labels; To Delete is always left alone.
-      const existing = await cleanserLabels();
-      const base = without(skip ? [...new Set([...existing, TO_DELETE])] : [TO_DELETE]);
+      // Mail that already has one of our labels (To Delete included) is left alone, so each email keeps one label and
+      // undoing this run never takes off a label an earlier run put on. To re-sort, remove the old label first.
+      const base = without(await cleanserLabels());
       const claimed = new Set<string>();
       const groups: Group[] = [];
       const ordered = [...rules].sort((a, b) => rankOf(a.key) - rankOf(b.key));
       for (const r of ordered) {
         setStatus(r.name);
         const labelName = labelNameFor(r.name);
-        // Mail that already wears this label is left out even when not skipping, so undoing this run never takes off
-        // a label an earlier run put on. Only a label that exists is named, so the search never depends on a missing one.
-        const found = await gather(`(${r.q}) ${base}${existing.includes(labelName) ? ` -label:"${labelName}"` : ''}`);
+        const found = await gather(`(${r.q}) ${base}`);
         const ids = found.filter((id) => !claimed.has(id));
         ids.forEach((id) => claimed.add(id));
         // Two picks with the same name (a renamed suggestion and your own label, say) fill one Gmail label, so they share a row.
@@ -279,11 +276,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
-          <label className={styles.check}>
-            <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-            <span className={styles.box} aria-hidden><CheckIcon size={16} /></span>
-            <span><b>Skip Already Labeled</b><small>{skip ? 'Leaves labeled mail alone' : 'Mail may get a second label'}</small></span>
-          </label>
+          <p className={styles.small}>Mail that already has a label from this app is left alone.</p>
           <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
       )}

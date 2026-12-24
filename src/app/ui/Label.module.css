@@ -13,14 +13,6 @@
 .rows span { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows b { font-family: var(--serif), Georgia, serif; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.check { display: flex; gap: 14px; align-items: center; padding: 12px 14px; margin-bottom: 16px; border-radius: 12px; background: var(--paper); cursor: pointer; }
-.check input { position: absolute; opacity: 0; }
-.box { flex: none; width: 24px; height: 24px; border: 1.5px solid var(--line-strong); border-radius: 7px; background: var(--card); display: grid; place-items: center; color: transparent; transition: background 0.15s; }
-.check input:checked + .box { background: var(--spruce); border-color: var(--spruce); color: #f6f4ec; }
-.check input:focus-visible + .box { outline: 2px solid var(--needle); outline-offset: 2px; }
-.check b { display: block; font-weight: 600; }
-.check small { display: block; color: var(--muted); font-size: 12.5px; }
-
 .total { font-size: 40px; font-weight: 600; line-height: 1; margin: 0; font-variant-numeric: tabular-nums; }
 .total span { font-family: var(--sans), system-ui, sans-serif; font-size: 15px; color: var(--muted); font-weight: 500; }
 .actions { display: flex; gap: 8px; }

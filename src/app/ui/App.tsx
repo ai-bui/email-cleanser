@@ -35,6 +35,10 @@ const QUICK: { name: string; q: string }[] = [
   { name: 'Attachments', q: 'has:attachment' },
 ];
 
+/** A label in Gmail on the web, opened in the signed-in account even when the browser holds several. */
+const gmailLabelUrl = (account: string, label: string) =>
+  `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#label/${encodeURIComponent(label).replace(/%20/g, '+')}`;
+
 // Stands in for the Review search in `q`, since the real search changes whenever a label is made.
 const REVIEW = '\u0000review';
 
@@ -334,6 +338,8 @@ export function App() {
             <span>{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}`}</span>
           </span>
           {markQuery && estimate > 0 && !busy && <button className="btn btnBerry btnSmall" onClick={() => askMarkAll(markQuery)}>Mark All To Delete</button>}
+          {/* Deleting is the one step this app leaves to you, so To Delete links straight to the same label in Gmail. */}
+          {viewLabel?.name === TO_DELETE && <a className="btn btnBerry btnSmall" href={gmailLabelUrl(me, TO_DELETE)} target="_blank" rel="noopener noreferrer">Open in Gmail</a>}
         </div>
 
         {!busy && !error && msgs.length === 0 && <p className={styles.none}>No emails here.</p>}
