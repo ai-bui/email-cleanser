@@ -6,7 +6,7 @@ import { Blaze } from './art';
 import { CheckIcon, ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
 import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, without } from './labeling';
-import { countOf, dropRun, loadRuns, loadRules, pushRun, type Run, type SavedRule } from './rules';
+import { countOf, dropRun, loadRuns, loadRules, pushRun, saveRules, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
 
 type Group = { key: string; name: string; labelName: string; ids: string[] };
@@ -15,7 +15,7 @@ type Plan = { groups: Group[] };
 const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const n = (x: number) => x.toLocaleString();
 
-export function Label({ active, rev, onSignedOut, onGoSort, onToast }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void }) {
+export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void; onApplied: () => void }) {
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [skip, setSkip] = useState(true);
@@ -118,6 +118,10 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast }: { active:
       const run: Run = { at: Date.now(), what: 'Applied Labels', entries };
       pushRun(run);
       setRuns(loadRuns());
+      // The picks are used up, so clear them. The Labels tab and the badge on the Apply tab empty out with them.
+      saveRules([]);
+      setRules([]);
+      onApplied();
       onToast(`${n(total)} emails labeled`, run);
       setPlan(null);
       setPhase('idle');

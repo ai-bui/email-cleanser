@@ -3,14 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.ts",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/icons.ts"
   },
   "dependencies": {
     "iron-session": "^8.0.4",
@@ -25,6 +28,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^15.5.31",
+    "sharp": "^0.35.6",
     "typescript": "^5.9.3"
   }
 }

@@ -20,7 +20,7 @@ const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,
 
 type Open = { kind: 'cat'; key: string } | { kind: 'custom'; id: string };
 
-export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
+export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: number; onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
@@ -45,6 +45,9 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
     setNames(loadNames());
     setCustoms(loadCustom());
   }, []);
+
+  // Applying labels clears the picks, so look again when told something changed elsewhere.
+  useEffect(() => { if (rev) setRules(loadRules()); }, [rev]);
 
   // The tab bar shows how many are kept, so the way to the Label tab is always in view.
   useEffect(() => onKept(rules.length), [rules, onKept]);
@@ -71,7 +74,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
 
   const cats = result?.categories ?? [];
   const allKept = cats.length > 0 && cats.every((c) => keptKey(c.key));
-  // Select All keeps every suggestion; Deselect All drops only the suggestions, never a category you wrote.
+  // These two buttons sit in the Suggested list, so they only touch the suggestions.
   const setAll = (on: boolean) => {
     const next = on
       ? [...rules, ...cats.filter((c) => !keptKey(c.key)).map((c) => ({ key: c.key, name: nameOf(c), q: c.q }))]
@@ -87,7 +90,15 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
     saveRules(next);
   };
 
-  // A rule you wrote is kept from the start, and it takes priority over the suggested categories.
+  // Picks or drops a label you wrote, the same way as a suggested one.
+  const toggleCustom = (d: CustomDef) => {
+    const key = `custom:${d.id}`;
+    const next = keptKey(key) ? rules.filter((r) => r.key !== key) : [...rules, { key, name: d.name, q: buildQuery(d) }];
+    setRules(next);
+    saveRules(next);
+  };
+
+  // A label you wrote starts out picked, and it takes priority over the suggested ones.
   const saveCustomRule = (def: CustomDef) => {
     const nextDefs = customs.some((c) => c.id === def.id) ? customs.map((c) => (c.id === def.id ? def : c)) : [...customs, def];
     setCustoms(nextDefs);
@@ -209,12 +220,13 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
       {customs.length > 0 && (
         <ul className={`card ${styles.list}`}>
           {customs.map((d) => (
-            <li key={d.id}>
+            <li key={d.id} className={keptKey(`custom:${d.id}`) ? styles.on : ''}>
               <button className={styles.main} onClick={() => setOpen({ kind: 'custom', id: d.id })}>
                 <Blaze name={d.name} />
                 <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
                 <span className={styles.chev}><ChevronIcon /></span>
               </button>
+              <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Keep ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
             </li>
           ))}
         </ul>

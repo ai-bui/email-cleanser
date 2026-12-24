@@ -67,7 +67,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('mail');
   const [kept, setKept] = useState(0);
   const [toast, setToast] = useState<{ text: string; run?: Run; busy?: boolean } | null>(null); // busy ones stay up until replaced
-  const [rev, setRev] = useState(0); // bumps after an undo from the toast, so the Apply tab looks again
+  const [rev, setRev] = useState(0); // bumps after an undo from the toast or after labels are applied, so the other tabs look again
   const [ask, setAsk] = useState<{ title: string; body: string; action: string; tone?: 'berry'; go: () => void } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [menu, setMenu] = useState(false);
@@ -251,10 +251,10 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
+        <Sort rev={rev} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
-        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} />
+        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} />
       </div>
 
       <div hidden={tab !== 'mail'}>

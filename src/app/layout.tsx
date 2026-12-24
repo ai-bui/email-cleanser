@@ -6,7 +6,12 @@ import './globals.css';
 const serif = Fraunces({ subsets: ['latin'], variable: '--serif', display: 'swap', axes: ['SOFT', 'WONK', 'opsz'] });
 const sans = Instrument_Sans({ subsets: ['latin'], variable: '--sans', display: 'swap' });
 
-export const metadata: Metadata = { title: 'Email Cleanser', description: 'Sort your Gmail with labels. Never deletes anything.' };
+export const metadata: Metadata = {
+  title: 'Email Cleanser',
+  description: 'Sort your email into tidy labels. Never deletes anything.',
+  // On an iPhone, this is what makes the home-screen copy open full screen, with the forest running under the clock.
+  appleWebApp: { capable: true, title: 'Email Cleanser', statusBarStyle: 'black-translucent' },
+};
 // The status bar matches the top of the forest, so the masthead runs right up to the edge of the phone.
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0f2a23' };
 

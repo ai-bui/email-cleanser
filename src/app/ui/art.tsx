@@ -332,21 +332,22 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   );
 }
 
-/** The app mark (`bare`: just the envelope, for sitting on a banner): a cream envelope on a dark tile, with a small spruce on the flap like a seal. */
+/** The app mark: a cream envelope with a shaded flap and a spruce on it, on a tile of the app's green. `bare` leaves out the tile, for sitting on a banner. */
 export function Logo({ size = 36, bare = false }: { size?: number; bare?: boolean }) {
   const id = useId().replace(/:/g, '');
   return (
-    <svg width={size} height={size} viewBox={bare ? "4 6 40 40" : "0 0 48 48"} aria-hidden style={{ flex: "none", display: "block", filter: bare ? "drop-shadow(0 1px 3px rgba(0,0,0,0.35))" : undefined }}>
+    <svg width={size} height={size} viewBox={bare ? '4 6 40 40' : '0 0 48 48'} aria-hidden style={{ flex: 'none', display: 'block', filter: bare ? 'drop-shadow(0 1px 3px rgba(0,0,0,0.35))' : undefined }}>
       <defs>
-        <linearGradient id={`l${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2a5d4d" />
-          <stop offset="1" stopColor="#123329" />
+        <linearGradient id={`l${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#0f2a23" />
+          <stop offset="1" stopColor="#1d4a3c" />
         </linearGradient>
+        <clipPath id={`c${id}`}><rect x="7" y="12" width="34" height="24" rx="4.5" /></clipPath>
       </defs>
       {!bare && <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />}
       <rect x="7" y="12" width="34" height="24" rx="4.5" fill="#f2efe4" />
-      <path d="M8.5 14.5 L24 27 L39.5 14.5" fill="none" stroke="#1d4a3c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M24 17 L28.6 23 H26.4 L30.6 29.5 H17.4 L21.6 23 H19.4 Z" fill="#2f6b55" stroke="#f2efe4" strokeWidth="1.6" strokeLinejoin="round" paintOrder="stroke" />
+      <path d="M5 10 H43 L24 27.5 Z" fill="#ddd7c4" clipPath={`url(#c${id})`} />
+      <path d="M24 16 L28.8 22.5 H26.6 L31 29.5 H17 L21.4 22.5 H19.2 Z" fill="#1d4a3c" stroke="#f2efe4" strokeWidth="1.6" strokeLinejoin="round" paintOrder="stroke" />
     </svg>
   );
 }
