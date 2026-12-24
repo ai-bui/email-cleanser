@@ -30,7 +30,7 @@
 .plain li span { flex: 1; min-width: 0; }
 .plain b, .plain small { display: block; }
 .plain b { font-weight: 600; }
-.plain small { color: var(--muted); font-size: 12.5px; }
+.plain small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Recent Runs: rows that open to show what they changed. */
 .accordion > li { border-bottom: 1px solid var(--line); }

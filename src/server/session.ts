@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { getIronSession } from 'iron-session';
-import { env, refreshAccess } from '@/lib/google';
+import { FILTER_SCOPE, env, refreshAccess } from '@/lib/google';
 
 export type SessionData = { state?: string; email?: string; access?: string; refresh?: string; expiresAt?: number; scope?: string };
 
@@ -30,3 +30,6 @@ export async function accessToken(): Promise<string | null> {
   }
   return s.access;
 }
+
+/** Whether this login allowed Gmail filters. Logins from before filters, or ones that unticked it, didn't. */
+export const canFilter = async () => !!(await getSession()).scope?.split(' ').includes(FILTER_SCOPE);

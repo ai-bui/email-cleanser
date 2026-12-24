@@ -4,7 +4,7 @@
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 // Every request the app is allowed to make: method plus a path pattern. Reads, making our own labels, and adding or
-// removing labels people made (ours, or yours when you ask). There is no path here for trash, delete, or moving mail between folders.
+// removing labels people made (ours, or yours when you ask). There is no path here for trashing or deleting mail, or moving it between folders.
 const ALLOWED: [method: string, path: RegExp][] = [
   ['GET', /^\/profile$/],
   ['GET', /^\/labels$/],
@@ -13,6 +13,12 @@ const ALLOWED: [method: string, path: RegExp][] = [
   ['GET', /^\/messages\/[\w-]+$/],
   ['POST', /^\/labels$/],
   ['POST', /^\/messages\/batchModify$/],
+  // Gmail filters that label new mail as it arrives. Each one may only add one of our labels (checked below), and
+  // removing a filter changes no email.
+  ['GET', /^\/settings\/filters$/],
+  ['GET', /^\/settings\/filters\/[\w-]+$/],
+  ['POST', /^\/settings\/filters$/],
+  ['DELETE', /^\/settings\/filters\/[\w-]+$/],
 ];
 
 // Belt and braces: even if the allow-list grows by mistake, any path that looks like a delete is refused.
@@ -47,6 +53,18 @@ export function assertSafe(method: string, path: string, body?: string): void {
     const nameOk = typeof b.name === 'string' && new RegExp(`^${PARENT}(/[^/]{1,100})?$`).test(b.name);
     const keysOk = Object.keys(b).every((k) => ['name', 'labelListVisibility', 'messageListVisibility'].includes(k));
     if (!nameOk || !keysOk) throw refuse(method, path, 'label name');
+    return;
+  }
+  if (path === '/settings/filters') {
+    // A filter may match on a search and add one label, nothing else: no forwarding, archiving, marking read, or
+    // sending to the trash. The route also checks that the label is one of ours before asking.
+    const c = b.criteria as Record<string, unknown> | undefined;
+    const a = b.action as Record<string, unknown> | undefined;
+    const keysOk = Object.keys(b).every((k) => k === 'criteria' || k === 'action');
+    const queryOk = !!c && Object.keys(c).length === 1 && typeof c.query === 'string' && c.query.length > 0 && c.query.length <= 1500;
+    const add = a?.addLabelIds;
+    const actionOk = !!a && Object.keys(a).length === 1 && Array.isArray(add) && add.length === 1 && typeof add[0] === 'string' && /^Label_\d+$/.test(add[0]);
+    if (!keysOk || !queryOk || !actionOk) throw refuse(method, path, 'filter');
     return;
   }
   // batchModify: only labels people made (ids like Label_12), never system ones such as TRASH, SPAM, or INBOX.
@@ -275,4 +293,50 @@ export async function modifyLabels(token: string, ids: string[], add: string[], 
   if (add.length) body.addLabelIds = add;
   if (remove.length) body.removeLabelIds = remove;
   await gmailFetch<unknown>(token, 'POST', '/messages/batchModify', {}, doFetch, JSON.stringify(body));
+}
+
+type RawFilter = { id: string; criteria?: Record<string, unknown>; action?: { addLabelIds?: string[]; [k: string]: unknown } };
+/** A filter this app made: it matches a search and adds one of our labels to new mail. */
+export type OurFilter = { id: string; labelId: string; name: string; q: string };
+
+/** Our labels by id, so a filter can be checked as ours before it is shown, made, or removed. */
+async function ourLabelNames(token: string, doFetch: Fetch) {
+  return new Map((await listLabels(token, doFetch)).filter((l) => l.name.startsWith(`${PARENT}/`)).map((l) => [l.id, l.name]));
+}
+
+// Ours means it does exactly what this app makes filters do, so a filter you set up yourself in Gmail is never touched.
+function asOurs(f: RawFilter, names: Map<string, string>): OurFilter | null {
+  const add = f.action?.addLabelIds ?? [];
+  const onlyAdds = Object.keys(f.action ?? {}).length === 1 && add.length === 1 && names.has(add[0]);
+  const onlyQuery = Object.keys(f.criteria ?? {}).length === 1 && typeof f.criteria?.query === 'string';
+  return onlyAdds && onlyQuery ? { id: f.id, labelId: add[0], name: names.get(add[0])!, q: f.criteria!.query as string } : null;
+}
+
+export async function listOurFilters(token: string, doFetch: Fetch = fetch): Promise<OurFilter[]> {
+  const [names, res] = await Promise.all([ourLabelNames(token, doFetch), gmailFetch<{ filter?: RawFilter[] }>(token, 'GET', '/settings/filters', {}, doFetch)]);
+  return (res.filter ?? []).map((f) => asOurs(f, names)).filter((f): f is OurFilter => !!f);
+}
+
+/** Makes a filter that adds one of our labels to new mail matching `q`, or returns the one that already does. */
+export async function createOurFilter(token: string, labelId: string, q: string, doFetch: Fetch = fetch): Promise<OurFilter> {
+  const names = await ourLabelNames(token, doFetch);
+  if (!names.has(labelId)) throw new UnsafeRequest(`Refused: filter for a label that isn't ours (${labelId})`);
+  const same = (await listOurFilters(token, doFetch)).find((f) => f.labelId === labelId && f.q === q);
+  if (same) return same;
+  const body = JSON.stringify({ criteria: { query: q }, action: { addLabelIds: [labelId] } });
+  const made = await gmailFetch<RawFilter>(token, 'POST', '/settings/filters', {}, doFetch, body);
+  return { id: made.id, labelId, name: names.get(labelId)!, q };
+}
+
+/** Removes one of our filters. Emails it already labeled keep the label. One that's already gone counts as done. */
+export async function removeOurFilter(token: string, id: string, doFetch: Fetch = fetch): Promise<void> {
+  let f: RawFilter;
+  try {
+    f = await gmailFetch<RawFilter>(token, 'GET', `/settings/filters/${id}`, {}, doFetch);
+  } catch (e) {
+    if (e instanceof GmailError && e.status === 404) return;
+    throw e;
+  }
+  if (!asOurs(f, await ourLabelNames(token, doFetch))) throw new UnsafeRequest(`Refused: filter ${id} isn't one this app made`);
+  await gmailFetch<unknown>(token, 'DELETE', `/settings/filters/${id}`, {}, doFetch);
 }

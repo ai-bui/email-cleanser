@@ -5,3 +5,5 @@
 .check input:focus-visible + .box { outline: 2px solid var(--needle); outline-offset: 2px; }
 .check b { display: block; font-weight: 600; font-size: 14.5px; }
 .check small { display: block; color: var(--muted); font-size: 12.5px; }
+.off { cursor: default; }
+.off .box { opacity: 0.45; }

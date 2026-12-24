@@ -1,10 +1,12 @@
 import type { CustomDef } from '@/lib/customRule';
+import type { OurFilter } from '@/lib/gmail';
 // What the browser remembers: the categories you kept, and a short history of label runs so each can be undone.
 export type SavedRule = { key: string; name: string; q: string };
 /** `old` lists the labels from an earlier run that came off these emails when this one went on, so undo can put them back. */
 export type UndoEntry = { labelId: string; name: string; ids: string[]; old?: UndoEntry[] };
-/** What one run changed, so it can be undone. A `removed` run took its labels off, so undoing puts them back. */
-export type Run = { at: number; what: string; entries: UndoEntry[]; removed?: boolean };
+/** What one run changed, so it can be undone. A `removed` run took its labels off, so undoing puts them back. `filters` are
+ * the Gmail filters it made (or, for a removal, took away), which undo takes away (or makes again). */
+export type Run = { at: number; what: string; entries: UndoEntry[]; removed?: boolean; filters?: OurFilter[] };
 
 const RULES = 'cleanser.rules';
 const RUNS = 'cleanser.runs';
@@ -37,7 +39,8 @@ export const saveNames = (names: Record<string, string>) => localStorage.setItem
 
 // An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
 // How far it got is in the run saved under the same `at`.
-export type Job = { at: number; todo: { labelName: string; ids: string[]; old?: UndoEntry[] }[] };
+// `q` is the label's search, and `filters` says to make a Gmail filter from it once the labeling is done.
+export type Job = { at: number; todo: { labelName: string; ids: string[]; old?: UndoEntry[]; q?: string }[]; filters?: boolean };
 const JOB = 'cleanser.job';
 export const loadJob = (): Job | null => {
   try {
@@ -75,6 +78,7 @@ export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(CUSTOM, JS
 // Yes-or-no choices that stick between visits, such as scanning only unlabeled mail.
 export const SCAN_UNLABELED = 'cleanser.scanUnlabeled';
 export const APPLY_UNLABELED = 'cleanser.applyUnlabeled';
+export const APPLY_FILTERS = 'cleanser.applyFilters';
 export const loadFlag = (key: string, fallback: boolean) => {
   const v = localStorage.getItem(key);
   return v === null ? fallback : v === '1';

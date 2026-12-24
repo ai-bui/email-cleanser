@@ -8,18 +8,41 @@ import { Check } from './Check';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
-import { PARENT, SignedOut, TO_DELETE, change, countedLabels, ensure, gather, isOurs, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
+import type { OurFilter } from '@/lib/gmail';
+import { PARENT, SignedOut, TO_DELETE, change, countedLabels, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
-import { APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
+import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
-// `old` is the labels an earlier run put on some of these emails, which come off as this one goes on.
-type Group = { key: string; name: string; labelName: string; ids: string[]; old: UndoEntry[] };
+// `old` is the labels an earlier run put on some of these emails, which come off as this one goes on. `q` is the
+// label's search, kept for a filter that labels new mail.
+type Group = { key: string; name: string; labelName: string; ids: string[]; old: UndoEntry[]; q: string };
 type Plan = { groups: Group[] };
+
+/** The Gmail filters this app made, each labeling new mail, with a way to stop one. */
+function Filters({ filters, onRemove }: { filters: OurFilter[]; onRemove: (f: OurFilter) => void }) {
+  if (!filters.length) return null;
+  return (
+    <div className={styles.runs}>
+      <h3 className="eyebrow">Labeling New Mail</h3>
+      <ul className={`card ${styles.plain}`}>
+        {filters.map((f) => (
+          <li key={f.id}>
+            <Blaze name={f.name} size={12} />
+            <span><b>{shortName(f.name)}</b><small>{f.q}</small></span>
+            <button className="btn btnSmall" onClick={() => onRemove(f)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const shortName = (name: string) => name.replace(`${PARENT}/`, '');
 const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const n = (x: number) => x.toLocaleString();
+/** Names in a list the way people write them: a, b, and c. */
+const listed = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')}, and ${xs[xs.length - 1]}`);
 const movedOf = (old: UndoEntry[] = []) => old.reduce((s, o) => s + o.ids.length, 0);
 
 /** Adds one email's old labels to a group's list, one entry per label. */
@@ -44,6 +67,10 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
   const [yours, setYours] = useState<OnMailLabel[]>([]);
   const [onlyNew, setOnlyNew] = useState(false); // the checkbox: leave mail that already has one of our labels alone
+  const [newMail, setNewMail] = useState(false); // the checkbox: also make a Gmail filter for each label
+  const [filters, setFilters] = useState<OurFilter[]>([]);
+  const [canFilter, setCanFilter] = useState(true); // false when this login didn't allow filters
+  const [filterAsk, setFilterAsk] = useState<OurFilter | null>(null);
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
@@ -64,19 +91,26 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setRuns(loadRuns());
     setJob(loadJob());
     setOnlyNew(loadFlag(APPLY_UNLABELED, false));
+    setNewMail(loadFlag(APPLY_FILTERS, false));
     refreshLabels();
   }, [active, rev]);
 
   // The labels on your mail, ours and yours, with how many emails hold each. Removing only takes a label off emails;
   // the label itself stays in Gmail. Empty ones are hidden, since there's nothing left to remove.
-  const refreshLabels = () =>
+  const refreshLabels = () => {
     countedLabels(true).then((all) => {
       const used = all.filter((l) => l.count > 0).map(({ id, name, count, type }) => ({ id, name, count, type }));
       setOnMail(used.filter((l) => isOurs(l.name)));
       setYours(used.filter((l) => l.type === 'user' && !isOurs(l.name) && l.name !== PARENT));
     }).catch(() => {});
+    listFilters().then((f) => {
+      setCanFilter(f !== null);
+      setFilters(f ?? []);
+    }).catch(() => {});
+  };
 
-  // Takes one of our labels off every email that has it. The label itself stays in Gmail, and the run can be undone.
+  // Takes a label off every email that has it. The label itself stays in Gmail, and the run can be undone. Its filters
+  // go too, so new mail doesn't keep getting a label you just cleared; undo makes them again.
   const strip = async (l: OnMailLabel) => {
     const short = shortName(l.name);
     setPhase('removing');
@@ -84,16 +118,30 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setStatus(short);
     try {
       const ids = await gather(`label:"${l.name}"`);
-      if (!ids.length) {
+      const gone = filters.filter((f) => f.labelId === l.id);
+      for (const f of gone) await removeFilter(f.id);
+      if (!ids.length && !gone.length) {
         onToast('Nothing to remove');
       } else {
         await change(ids, [], [l.id], (k) => setFraction(k / ids.length));
-        const run: Run = { at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true };
+        const run: Run = { at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true, filters: gone };
         pushRun(run);
         setRuns(loadRuns());
         onToast(`${n(ids.length)} unlabeled`, run);
       }
       setPhase(plan ? 'ready' : 'idle');
+      refreshLabels();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  // A filter on its own: removing it changes no email, so there's nothing to undo.
+  const dropFilter = async (f: OurFilter) => {
+    setError('');
+    try {
+      await removeFilter(f.id);
+      onToast('Filter removed');
       refreshLabels();
     } catch (e) {
       fail(e);
@@ -133,7 +181,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         mine.forEach((id) => claimed.add(id));
         // Two picks with the same name (a renamed suggestion and your own label, say) fill one Gmail label, so they share a row.
         let g = groups.find((x) => x.labelName === labelName);
-        if (!g) groups.push((g = { key: r.key, name: r.name, labelName, ids: [], old: [] }));
+        if (!g) groups.push((g = { key: r.key, name: r.name, labelName, ids: [], old: [], q: r.q }));
+        else g.q = `(${g.q}) OR (${r.q})`;
         for (const id of mine) {
           const before = had.get(id) ?? [];
           // Already under this label, so there's nothing to change.
@@ -158,8 +207,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   // Starting an apply saves the whole plan first, so an interruption can be carried on from where it stopped.
   const apply = async () => {
     if (!plan) return;
-    const todo = plan.groups.filter((g) => g.ids.length).map((g) => ({ labelName: g.labelName, ids: g.ids, old: g.old }));
-    const next: Job = { at: Date.now(), todo };
+    // With filters on, a label with nothing to do right now still gets its filter, so it's kept in the job.
+    const todo = plan.groups.filter((g) => g.ids.length || willFilter).map((g) => ({ labelName: g.labelName, ids: g.ids, old: g.old, q: g.q }));
+    const next: Job = { at: Date.now(), todo, filters: willFilter };
     saveJob(next);
     setJob(next);
     setPlan(null);
@@ -173,7 +223,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setError('');
     pause.current = false;
     try {
-      const total = j.todo.reduce((s, t) => s + t.ids.length, 0);
+      const total = j.todo.reduce((s, t) => s + t.ids.length, 0) || 1;
       setStatus('Making labels');
       const map = await ensure([PARENT, ...j.todo.map((t) => t.labelName)]);
       const prior = loadRuns().find((r) => r.at === j.at)?.entries ?? [];
@@ -200,9 +250,25 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           return onToast('Paused. You can pick up where it stopped.');
         }
         done += t.ids.length;
-        entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids, old: t.old });
+        if (t.ids.length) entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids, old: t.old });
       }
-      const run: Run = { at: j.at, what: 'Applied Labels', entries };
+      // Filters come last, once the mail you have is labeled. Making one that already exists just finds it, so a resumed
+      // job doesn't make doubles. One that Gmail turns down (a search too long, say) doesn't undo the rest.
+      const made: OurFilter[] = [];
+      const missed: string[] = [];
+      if (j.filters) {
+        setStatus('Making filters');
+        for (const t of j.todo) {
+          if (!t.q) continue;
+          try {
+            made.push(await makeFilter(map[t.labelName], t.q));
+          } catch (e) {
+            if (e instanceof SignedOut) throw e;
+            missed.push(shortName(t.labelName));
+          }
+        }
+      }
+      const run: Run = { at: j.at, what: 'Applied Labels', entries, filters: made.length ? made : undefined };
       pushRun(run);
       clearJob();
       setJob(null);
@@ -211,7 +277,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       saveRules([]);
       setRules([]);
       onApplied();
-      onToast(`${n(total)} emails labeled`, run);
+      const labeled = countOf(run);
+      onToast(made.length ? `${n(labeled)} labeled · ${made.length} ${made.length === 1 ? 'filter' : 'filters'} made` : `${n(labeled)} emails labeled`, run);
+      if (missed.length) setError(`Couldn't make a filter for ${listed(missed)}. Their labels are on, but new mail won't get them.`);
       setPhase('idle');
       refreshLabels();
     } catch (e) {
@@ -242,6 +310,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
   const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
   const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
+  const willFilter = newMail && canFilter;
   const planMoved = plan ? plan.groups.reduce((s, g) => s + movedOf(g.old), 0) : 0;
 
   // The "are you sure" screens for undoing a run and for taking a label off every email.
@@ -280,11 +349,21 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {removeAsk && (
         <Confirm
           title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{shortName(removeAsk.name)}</span>?</>}
-          body={`Takes this label off about ${n(removeAsk.count)} emails. The label stays in Gmail, nothing is deleted, and you can undo it.`}
+          body={`Takes this label off about ${n(removeAsk.count)} emails${filters.some((f) => f.labelId === removeAsk.id) ? ', and its filter stops labeling new mail' : ''}. The label stays in Gmail, nothing is deleted, and you can undo it.`}
           action="Remove"
           tone="berry"
           onCancel={() => setRemoveAsk(null)}
           onConfirm={() => { const l = removeAsk; setRemoveAsk(null); strip(l); }}
+        />
+      )}
+      {filterAsk && (
+        <Confirm
+          title={<>Remove Filter for <span className={styles.subject}><Blaze name={filterAsk.name} size={11} />{shortName(filterAsk.name)}</span>?</>}
+          body="New mail stops getting this label. Emails that already have it keep it."
+          action="Remove"
+          tone="berry"
+          onCancel={() => setFilterAsk(null)}
+          onConfirm={() => { const f = filterAsk; setFilterAsk(null); dropFilter(f); }}
         />
       )}
     </>
@@ -303,6 +382,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         </div>
         {error && <p className="error">{error}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
+        <Filters filters={filters} onRemove={setFilterAsk} />
         <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />
         <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />
         {asks}
@@ -322,6 +402,13 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
             onChange={(on) => { setOnlyNew(on); saveFlag(APPLY_UNLABELED, on); }}
             title="Only Unlabeled Mail"
             note={onlyNew ? 'Leaves mail with a label from this app as it is' : 'Mail with an older label from this app moves to the new one'}
+          />
+          <Check
+            checked={willFilter}
+            disabled={!canFilter}
+            onChange={(on) => { setNewMail(on); saveFlag(APPLY_FILTERS, on); }}
+            title="Label New Mail Too"
+            note={!canFilter ? 'Sign out and back in, and allow Gmail settings, to turn this on' : newMail ? 'Adds a Gmail filter for each label, so new mail gets it' : 'Only labels the mail you have now'}
           />
           <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
@@ -343,7 +430,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           <p className={styles.small}>
             {planTotal
               ? `${planMoved ? `${n(planMoved)} of these move from an older label. ` : ''}Nothing has changed in Gmail yet. Applying takes ${minutesWords(applyMinutes(planTotal))}.`
-              : 'Nothing to change. The matching mail already has these labels.'}
+              : willFilter
+                ? 'Nothing to label right now. Applying makes the filters, so new mail gets these labels.'
+                : 'Nothing to change. The matching mail already has these labels.'}
           </p>
           <ul className={styles.rows}>
             {plan.groups.map((g) => (
@@ -352,13 +441,14 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           </ul>
           <div className={styles.actions}>
             <button className="btn" onClick={() => { setPlan(null); setPhase('idle'); }}>Cancel</button>
-            <button className="btn btnPrimary" disabled={!planTotal} onClick={askApply}>Apply Labels</button>
+            <button className="btn btnPrimary" disabled={!planTotal && !willFilter} onClick={askApply}>Apply Labels</button>
           </div>
         </div>
       )}
 
       {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
+      {!busy && !plan && <Filters filters={filters} onRemove={setFilterAsk} />}
       {!busy && !plan && <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />}
       {!busy && !plan && <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />}
       {asks}

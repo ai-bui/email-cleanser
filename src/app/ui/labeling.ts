@@ -1,5 +1,6 @@
 // Browser side of labeling: finds the emails, makes the labels, and applies them a thousand at a time. Every write
 // goes through /api/label/apply, whose wrapper only ever adds or removes labels people made, never system ones.
+import type { OurFilter } from '@/lib/gmail';
 import { countOf, dropRun, pushRun, type Run } from './rules';
 
 export const PARENT = 'Cleanser';
@@ -44,6 +45,23 @@ export async function countedLabels(all = false): Promise<CountedLabel[]> {
   const r = await call<{ labels: (Omit<CountedLabel, 'count'> & { count?: number })[] }>(`/api/labels${all ? '?all=1' : ''}`);
   return r.labels.map((l) => ({ ...l, count: l.count ?? 0 }));
 }
+
+/** The filters this app made, or null when this login didn't allow filters (sign in again to turn them on). */
+export async function listFilters(): Promise<OurFilter[] | null> {
+  const res = await fetch('/api/filters').catch(() => null);
+  if (!res) throw new Error(OFFLINE);
+  if (res.status === 401) throw new SignedOut();
+  if (res.status === 403) {
+    const j = await res.clone().json().catch(() => null);
+    if (j?.error === 'needs-permission') return null;
+  }
+  if (!res.ok) throw new Error(await errorOf(res));
+  return ((await res.json()) as { filters: OurFilter[] }).filters;
+}
+
+/** A Gmail filter that puts one of our labels on new mail matching `q`. */
+export const makeFilter = async (labelId: string, q: string) => (await call<{ filter: OurFilter }>('/api/filters', { add: { labelId, q } })).filter;
+export const removeFilter = (id: string) => call('/api/filters', { remove: id });
 
 export const isOurs = (name: string) => name.startsWith(`${PARENT}/`);
 
@@ -92,9 +110,10 @@ const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emai
 /** What an undo would do, in words, for the "are you sure" screen. */
 export const undoWords = (run: Run) => {
   const label = run.entries.length > 1 ? 'labels' : 'label';
-  if (run.removed) return `Puts the ${label} back on ${emails(countOf(run))}.`;
+  const filters = run.filters?.length ? (run.removed ? ' Its filter labels new mail again.' : ` ${run.filters.length === 1 ? 'Its filter stops' : 'Its filters stop'} labeling new mail.`) : '';
+  if (run.removed) return `Puts the ${label} back on ${emails(countOf(run))}.${filters}`;
   const moved = run.entries.some((e) => e.old?.some((o) => o.ids.length));
-  return `Takes the ${label} off ${emails(countOf(run))}${moved ? ', and emails that moved from an older label get it back' : ''}. Nothing is deleted.`;
+  return `Takes the ${label} off ${emails(countOf(run))}${moved ? ', and emails that moved from an older label get it back' : ''}.${filters} Nothing is deleted.`;
 };
 
 /** What an undo did, for the message afterwards. Both Undo buttons say the same thing. */
@@ -108,6 +127,11 @@ export async function undoRun(run: Run, onProgress?: (done: number) => void) {
     // Emails this run moved from an older label go back to it.
     for (const o of e.old ?? []) if (o.ids.length) await change(o.ids, [o.labelId], []);
     done += e.ids.length;
+  }
+  // Filters go with the run: undoing an apply takes away the ones it made, and undoing a removal makes them again.
+  for (const f of run.filters ?? []) {
+    if (run.removed) await makeFilter(f.labelId, f.q);
+    else await removeFilter(f.id);
   }
   dropRun(run.at);
 }

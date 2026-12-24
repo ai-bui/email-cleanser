@@ -1,6 +1,8 @@
 // Google sign-in. gmail.modify can read mail and change labels, but it cannot permanently delete anything; that needs
-// the full-access scope, which this app never asks for.
-export const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/gmail.modify'];
+// the full-access scope, which this app never asks for. gmail.settings.basic lets it make filters that label new mail;
+// it's optional, so someone who unticks it can still sign in and do everything else.
+export const FILTER_SCOPE = 'https://www.googleapis.com/auth/gmail.settings.basic';
+export const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/gmail.modify', FILTER_SCOPE];
 
 export const env = (name: string) => {
   const v = process.env[name];

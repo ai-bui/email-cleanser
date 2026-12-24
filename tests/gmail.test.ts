@@ -161,3 +161,57 @@ test('a page of ids for a search is an allowed read and passes on the next page'
   assert.match(asked, /maxResults=500/);
   assert.match(asked, /pageToken=p1/);
 });
+
+test('a filter may only match a search and add one label people made', () => {
+  const filter = (o: object) => JSON.stringify(o);
+  assertSafe('GET', '/settings/filters');
+  assertSafe('GET', '/settings/filters/ANe1Bm');
+  assertSafe('DELETE', '/settings/filters/ANe1Bm');
+  assertSafe('POST', '/settings/filters', filter({ criteria: { query: 'from:(homedepot.com OR lowes.com)' }, action: { addLabelIds: ['Label_12'] } }));
+  const bad: [string, string, string | undefined][] = [
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x' }, action: { addLabelIds: ['TRASH'] } })],
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x' }, action: { addLabelIds: ['Label_1'], removeLabelIds: ['INBOX'] } })], // archiving
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x' }, action: { addLabelIds: ['Label_1'], forward: 'someone@else.com' } })],
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x' }, action: { addLabelIds: ['Label_1', 'Label_2'] } })],
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x', from: 'y' }, action: { addLabelIds: ['Label_1'] } })],
+    ['POST', '/settings/filters', filter({ criteria: { query: '' }, action: { addLabelIds: ['Label_1'] } })],
+    ['POST', '/settings/filters', filter({ criteria: { query: 'x' }, action: { addLabelIds: ['Label_1'] }, extra: 1 })],
+    ['DELETE', '/settings/filters', undefined],
+    ['PUT', '/settings/filters/ANe1Bm', undefined],
+    ['POST', '/settings/forwardingAddresses', filter({ forwardingEmail: 'a@b.com' })],
+  ];
+  for (const [method, path, body] of bad) assert.throws(() => assertSafe(method, path, body), UnsafeRequest, `${method} ${path} ${body}`);
+});
+
+test('only filters this app made are listed or removed', async () => {
+  const { listOurFilters, removeOurFilter, createOurFilter } = await import('../src/lib/gmail.ts');
+  const labels = { labels: [{ id: 'Label_1', name: 'Cleanser/Shopping', type: 'user' }, { id: 'Label_2', name: 'Receipts', type: 'user' }] };
+  const all = [
+    { id: 'ours', criteria: { query: 'from:target.com' }, action: { addLabelIds: ['Label_1'] } },
+    { id: 'yours', criteria: { query: 'from:boss.com' }, action: { addLabelIds: ['Label_2'] } },
+    { id: 'archives', criteria: { query: 'from:x.com' }, action: { addLabelIds: ['Label_1'], removeLabelIds: ['INBOX'] } },
+  ];
+  const deleted: string[] = [];
+  const posted: string[] = [];
+  const fake = (async (url: string, init: RequestInit) => {
+    const u = String(url);
+    if (u.endsWith('/labels')) return new Response(JSON.stringify(labels));
+    if (init.method === 'DELETE') return (deleted.push(u.split('/').pop()!), new Response(null, { status: 204 }));
+    if (init.method === 'POST') return (posted.push(String(init.body)), new Response(JSON.stringify({ id: 'new' })));
+    if (u.endsWith('/settings/filters')) return new Response(JSON.stringify({ filter: all }));
+    const one = all.find((f) => u.endsWith(`/${f.id}`));
+    return one ? new Response(JSON.stringify(one)) : new Response('gone', { status: 404 });
+  }) as unknown as typeof fetch;
+
+  assert.deepEqual(await listOurFilters('t', fake), [{ id: 'ours', labelId: 'Label_1', name: 'Cleanser/Shopping', q: 'from:target.com' }]);
+  await removeOurFilter('t', 'ours', fake);
+  await removeOurFilter('t', 'missing', fake); // already gone counts as done
+  await assert.rejects(removeOurFilter('t', 'yours', fake), UnsafeRequest);
+  await assert.rejects(removeOurFilter('t', 'archives', fake), UnsafeRequest);
+  assert.deepEqual(deleted, ['ours']);
+
+  assert.equal((await createOurFilter('t', 'Label_1', 'from:target.com', fake)).id, 'ours'); // the same one isn't made twice
+  assert.equal((await createOurFilter('t', 'Label_1', 'from:walmart.com', fake)).id, 'new');
+  await assert.rejects(createOurFilter('t', 'Label_2', 'from:walmart.com', fake), UnsafeRequest); // your label, not ours
+  assert.equal(posted.length, 1);
+});
