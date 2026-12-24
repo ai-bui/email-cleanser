@@ -540,7 +540,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             })}
           </ul>
           {/* Mail no suggestion fits is a hint to make your own label for it. */}
-          {result.unmatched > 0 && <p className={`muted ${styles.unfit}`}>{percent(result.unmatched / result.sampleSize)} of scanned mail fits no suggestion. New Label can sort it.</p>}
+          {result.unmatched > 0 && <p className={`muted ${styles.unfit}`}>{percent(result.unmatched / result.sampleSize)} of scanned mail fits no suggestion.</p>}
         </>
       )}
 

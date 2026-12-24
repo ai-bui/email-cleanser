@@ -46,7 +46,8 @@ const REVIEW = '\u0000review';
 // Each tab's button in the bar takes a tint from its sky.
 const TABS: { id: Tab; name: string; mood: MoodName; tint: string; tone: string; icon: React.ReactNode }[] = [
   { id: 'mail', name: 'Mail', mood: 'day', tint: '#d6e9f6', tone: '#1c5f9e', icon: <MailIcon /> },
-  { id: 'sort', name: 'Labels', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <TagIcon /> },
+  // Burnt orange rather than red, so red stays the color of To Delete.
+  { id: 'sort', name: 'Labels', mood: 'sunset', tint: '#fde4cf', tone: '#a9521a', icon: <TagIcon /> },
   { id: 'label', name: 'Apply', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <CheckIcon size={24} /> },
 ];
 
