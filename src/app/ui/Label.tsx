@@ -5,6 +5,7 @@ import { rankOf } from '@/lib/categorize';
 import { Blaze } from './art';
 import { CheckIcon, ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
+import { FoldButton } from './FoldButton';
 import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, without } from './labeling';
 import { countOf, dropRun, loadRuns, loadRules, pushRun, saveRules, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
@@ -261,10 +262,14 @@ const titleOf = (r: Run) => (r.what === 'Label Now' || r.what === 'Apply Labels'
 /** Past runs, newest first. Each row shows what it did and how many emails; open it for the label list, the date, and Undo. */
 function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => void; onForget: (r: Run) => void }) {
   const [open, setOpen] = useState<number[]>([]);
+  const foldAll = () => setOpen((o) => (runs.every((r) => o.includes(r.at)) ? [] : runs.map((r) => r.at)));
   const toggle = (at: number) => setOpen((o) => (o.includes(at) ? o.filter((x) => x !== at) : [...o, at]));
   return (
     <div className={styles.runs}>
-      <h3 className="eyebrow">Recent Runs</h3>
+      <div className={styles.runsHead}>
+        <h3 className="eyebrow">Recent Runs</h3>
+        <FoldButton allOpen={runs.every((r) => open.includes(r.at))} onClick={foldAll} />
+      </div>
       <ul className={`card ${styles.accordion}`}>
         {runs.map((r) => {
           const on = open.includes(r.at);

@@ -7,6 +7,7 @@ import { buildQuery, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
 import { Avatar, Blaze } from './art';
 import { CustomRule } from './CustomRule';
+import { FoldButton } from './FoldButton';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { SignedOut, gather } from './labeling';
@@ -18,7 +19,7 @@ import styles from './Sort.module.css';
 const BATCH = 25;
 const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,000', 1000], ['Everything', 0]];
 
-type Open = { kind: 'cat'; key: string } | { kind: 'custom'; id: string };
+type Open = { kind: 'cat'; key: string };
 
 export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: number; onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
@@ -82,6 +83,8 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
     setRules(next);
     saveRules(next);
   };
+  // One button opens every row in a list, or closes them all once they are all open.
+  const foldAll = (keys: string[]) => setExpanded((e) => (keys.every((k) => e.includes(k)) ? e.filter((k) => !keys.includes(k)) : [...new Set([...e, ...keys])]));
   const flip = (key: string) => setExpanded((e) => (e.includes(key) ? e.filter((k) => k !== key) : [...e, key]));
 
   const toggle = (c: Category) => {
@@ -111,14 +114,12 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
   };
 
   const removeCustom = (def: CustomDef) => {
-    if (!confirm(`Remove ${def.name}?`)) return;
     const nextDefs = customs.filter((c) => c.id !== def.id);
     setCustoms(nextDefs);
     saveCustom(nextDefs);
     const nextRules = rules.filter((r) => r.key !== `custom:${def.id}`);
     setRules(nextRules);
     saveRules(nextRules);
-    close();
   };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
@@ -179,7 +180,6 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
   // The sample is a slice of the mailbox, so scale its share up to a rough size for the whole thing.
   const estimate = (c: Category) => Math.max(c.count, Math.round(c.share * total));
   const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
-  const custom = open?.kind === 'custom' ? customs.find((d) => d.id === open.id) : undefined;
   const minutes = Math.max(1, Math.round((progress.of - progress.done) / 2700));
 
   return (
@@ -216,19 +216,32 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
 
       <div className={styles.head}>
         <h3 className="eyebrow">Custom Labels</h3>
+        {customs.length > 0 && <FoldButton allOpen={customs.every((d) => expanded.includes(d.id))} onClick={() => foldAll(customs.map((d) => d.id))} />}
       </div>
       {customs.length > 0 && (
         <ul className={`card ${styles.list}`}>
-          {customs.map((d) => (
-            <li key={d.id} className={keptKey(`custom:${d.id}`) ? styles.on : ''}>
-              <button className={styles.main} onClick={() => setOpen({ kind: 'custom', id: d.id })}>
-                <Blaze name={d.name} />
-                <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
-                <span className={styles.chev}><ChevronIcon /></span>
-              </button>
-              <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Keep ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
-            </li>
-          ))}
+          {customs.map((d) => {
+            const isOpen = expanded.includes(d.id);
+            return (
+              <li key={d.id} className={keptKey(`custom:${d.id}`) ? styles.on : ''}>
+                <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(d.id)}>
+                  <Blaze name={d.name} />
+                  <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
+                  <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
+                </button>
+                <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Keep ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
+                {isOpen && (
+                  <div className={styles.panel}>
+                    <div className={styles.actions}>
+                      <button className="btn btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
+                      <button className="btn btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
+                      <button className={`btn btnSmall ${styles.remove}`} onClick={() => removeCustom(d)}>Remove</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className={styles.tools}>
@@ -241,6 +254,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
           <div className={styles.head}>
             <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}</span></h3>
             <span className={styles.bulk}>
+              <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
               <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
               <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
             </span>
@@ -307,20 +321,6 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
               );
             })}
           </ul>
-        </Sheet>
-      )}
-
-      {custom && (
-        <Sheet title={custom.name} onClose={close}>
-          <div className={styles.sheetHead}>
-            <Blaze name={custom.name} size={22} />
-            <p className={styles.mine}>{describe(custom)}</p>
-          </div>
-          <div className={styles.actions}>
-            <button className="btn btnPrimary" onClick={() => { const d = custom; close(); setForm(d); }}><PencilIcon /> Edit</button>
-            <button className="btn" onClick={() => { const q = buildQuery(custom); close(); onSearch(q); }}>Search All</button>
-          </div>
-          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Label</button>
         </Sheet>
       )}
 

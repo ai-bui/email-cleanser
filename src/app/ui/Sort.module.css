@@ -37,13 +37,11 @@
 .next b { font-weight: 600; }
 .next :global(.btnPrimary) { background: var(--lichen-strong); border-color: var(--lichen-strong); color: var(--spruce-deep); }
 
-.sheetHead { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
 .big { font-size: 30px; font-weight: 600; margin: 0; }
 .big span { font-family: var(--sans), system-ui, sans-serif; font-size: 15px; color: var(--muted); font-weight: 500; }
-.mine { color: var(--muted); margin: 0; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 0; }
 .rename { display: flex; gap: 8px; margin-top: 14px; }
-.remove { margin-top: 10px; color: var(--berry); }
+.remove { color: var(--berry); }
 
 .emails li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .mail { display: flex; flex-direction: column; min-width: 0; flex: 1; }

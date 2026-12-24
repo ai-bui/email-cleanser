@@ -35,6 +35,10 @@ export const BackIcon = () => (
 export const ChevronIcon = () => (
   <svg {...base} width={16} height={16} strokeWidth={2}><path d="m9 5 7 7-7 7" /></svg>
 );
+/** Two chevrons stacked: pointing apart to open every row, pointing together to close them. */
+export const FoldIcon = ({ open }: { open: boolean }) => (
+  <svg {...base} width={18} height={18} strokeWidth={2}>{open ? <path d="m7 4 5 5 5-5M7 20l5-5 5 5" /> : <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />}</svg>
+);
 export const ShieldIcon = () => (
   <svg {...base} width={20} height={20}><path d="M12 3 5 6v5.5c0 4.3 3 7.7 7 9.5 4-1.8 7-5.2 7-9.5V6l-7-3Z" /><path d="m9 12 2.2 2.2L15.5 10" /></svg>
 );
