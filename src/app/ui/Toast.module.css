@@ -1,0 +1,5 @@
+.wrap { position: fixed; left: 0; right: 0; bottom: calc(82px + env(safe-area-inset-bottom)); z-index: 25; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+.toast { pointer-events: auto; touch-action: pan-y; width: min(448px, 100%); display: flex; align-items: center; gap: 10px; background: var(--spruce-deep); color: #f4f1e6; border-radius: 14px; padding: 10px 10px 10px 16px; font-weight: 500; box-shadow: 0 10px 30px rgba(10, 28, 23, 0.3); animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); transition: transform 0.18s ease, opacity 0.18s ease; user-select: none; }
+.toast span { flex: 1; }
+.undo { background: none; border: 0; color: var(--lichen-strong); font-weight: 700; padding: 6px 10px; }
+@keyframes rise { from { transform: translateY(14px); opacity: 0; } }

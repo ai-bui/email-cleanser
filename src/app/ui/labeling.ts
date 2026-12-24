@@ -1,6 +1,6 @@
 // Browser side of labeling: finds the emails, makes the labels, and applies them a thousand at a time. Every write
 // goes through /api/label/apply, whose wrapper only ever adds or removes our own labels.
-import { dropRun, pushRun, type Run } from './rules';
+import { countOf, dropRun, pushRun, type Run } from './rules';
 
 export const PARENT = 'Cleanser';
 export const TO_DELETE = `${PARENT}/To Delete`;
@@ -63,6 +63,12 @@ export async function addLabel(what: string, labelName: string, ids: string[], o
 }
 
 export const markToDelete = (ids: string[]) => addLabel('Marked To Delete', TO_DELETE, ids);
+
+/** What an undo would do, in words, for the "are you sure" screen. */
+export const undoWords = (run: Run) =>
+  run.removed
+    ? `Puts the label back on ${countOf(run).toLocaleString()} emails.`
+    : `Takes the label off ${countOf(run).toLocaleString()} emails. Nothing is deleted.`;
 
 export async function undoRun(run: Run, onProgress?: (done: number) => void) {
   let done = 0;

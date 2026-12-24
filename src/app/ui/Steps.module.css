@@ -6,7 +6,7 @@
 .num { align-self: center; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--spruce); color: #f6f4ec; font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 14px; box-shadow: 0 0 0 4px var(--paper); }
 /* Three rows of one height in every card, so a row reads straight across; the tall one covers two. */
 .box { display: grid; grid-template-rows: repeat(3, 34px); border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); overflow: hidden; }
-.row { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.row { display: flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .row + .row { border-top: 1px solid var(--line); }
 .tall { grid-row: span 2; }
 .row svg { width: 13px; height: 13px; flex: none; color: var(--needle); }

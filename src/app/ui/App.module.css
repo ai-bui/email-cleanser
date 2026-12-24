@@ -85,8 +85,3 @@
 .navOn .navIcon { background: var(--tint); }
 .badge { position: absolute; top: -2px; right: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--spruce); color: #f6f4ec; font-style: normal; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--paper); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(82px + env(safe-area-inset-bottom)); width: min(448px, calc(100% - 32px)); z-index: 40; display: flex; align-items: center; gap: 10px; background: var(--spruce-deep); color: #f4f1e6; border-radius: 14px; padding: 10px 10px 10px 16px; font-weight: 500; box-shadow: 0 10px 30px rgba(10, 28, 23, 0.3); animation: pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.toast span { flex: 1; }
-.undo { background: none; border: 0; color: var(--lichen-strong); font-weight: 700; padding: 6px 10px; }
-.dismiss { background: none; border: 0; color: rgba(244, 241, 230, 0.6); font-size: 22px; line-height: 1; padding: 2px 6px; }
-@keyframes pop { from { transform: translate(-50%, 12px); opacity: 0; } }

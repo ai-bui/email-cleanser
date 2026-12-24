@@ -8,7 +8,10 @@ export type Run = { at: number; what: string; entries: UndoEntry[]; removed?: bo
 const RULES = 'cleanser.rules';
 const RUNS = 'cleanser.runs';
 const NAMES = 'cleanser.names';
-const KEEP_RUNS = 3; // each run stores its email ids, so only the latest few are kept
+// Each run stores its email ids so it can be undone. The browser gives a site about 5 million characters, and an id takes
+// about 19, so keep up to 10 runs and drop the oldest once all of them together pass 100,000 emails.
+const MAX_RUNS = 10;
+const MAX_IDS = 100_000;
 
 function read<T>(key: string): T[] {
   try {
@@ -33,7 +36,14 @@ export const saveNames = (names: Record<string, string>) => localStorage.setItem
 
 export const loadRuns = () => read<Run>(RUNS);
 export function pushRun(run: Run) {
-  localStorage.setItem(RUNS, JSON.stringify([run, ...loadRuns()].slice(0, KEEP_RUNS)));
+  const runs = [run, ...loadRuns()].slice(0, MAX_RUNS);
+  while (runs.length > 1 && runs.reduce((n, r) => n + countOf(r), 0) > MAX_IDS) runs.pop();
+  try {
+    localStorage.setItem(RUNS, JSON.stringify(runs));
+  } catch {
+    // The browser's storage is full, so keep just this run, the one most likely to be undone.
+    try { localStorage.setItem(RUNS, JSON.stringify([run])); } catch { /* nothing more to try */ }
+  }
 }
 export const dropRun = (at: number) => localStorage.setItem(RUNS, JSON.stringify(loadRuns().filter((r) => r.at !== at)));
 export const countOf = (run: Run) => run.entries.reduce((n, e) => n + e.ids.length, 0);

@@ -29,10 +29,33 @@
 
 .runs { margin-top: 18px; text-align: left; width: 100%; }
 .runs h3 { margin: 0 2px 8px; }
-.runs li { display: flex; align-items: center; gap: 8px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--line); }
-.runs li:last-child { border-bottom: 0; }
-.runs li span { flex: 1; min-width: 0; }
-.runs b, .runs small { display: block; }
-.runs b { font-weight: 600; }
-.runs small { color: var(--muted); font-size: 12.5px; }
-.x { width: 34px; height: 34px; background: none; border: 0; color: var(--faint); display: grid; place-items: center; padding: 0; }
+/* On Your Mail: one row per label, with its button on the right. */
+.plain li { display: flex; align-items: center; gap: 8px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--line); }
+.plain li:last-child { border-bottom: 0; }
+.plain li span { flex: 1; min-width: 0; }
+.plain b, .plain small { display: block; }
+.plain b { font-weight: 600; }
+.plain small { color: var(--muted); font-size: 12.5px; }
+
+/* Recent Runs: rows that open to show what they changed. */
+.accordion > li { border-bottom: 1px solid var(--line); }
+.accordion > li:last-child { border-bottom: 0; }
+.runHead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 14px 13px 16px; border: 0; background: none; text-align: left; color: var(--ink); }
+.runText { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.runTop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.runTop b { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runTop time { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.runTop b small { margin-left: 6px; font-weight: 500; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tags { display: flex; gap: 10px; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 12.5px; -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
+.tag { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.chev { flex: none; color: var(--faint); display: grid; transition: transform 0.2s; }
+.chevOpen { transform: rotate(90deg); }
+.runBody { padding: 0 16px 14px; }
+.runBody ul { margin: 0 0 8px; }
+.runBody li { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 14px; }
+.runBody li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runBody li b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.runActions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* A label's name inside a screen title, set apart so it reads as the thing being changed. */
+.subject { display: inline-flex; align-items: center; gap: 7px; padding: 1px 11px 1px 10px; border-radius: 99px; background: var(--lichen); color: var(--spruce); font-family: var(--sans), system-ui, sans-serif; font-size: 17px; font-weight: 600; vertical-align: 2px; }

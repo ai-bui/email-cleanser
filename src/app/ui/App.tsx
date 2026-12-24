@@ -6,11 +6,13 @@ import { when } from './format';
 import { ArrowIcon, CheckIcon, InfoIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
 import { Label } from './Label';
 import { About, Help } from './Pages';
-import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, without } from './labeling';
+import { Confirm } from './Confirm';
+import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, undoWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { loadRules, type Run } from './rules';
 import { Sheet } from './Sheet';
 import { Sort } from './Sort';
+import { Toast } from './Toast';
 import { Steps } from './Steps';
 import styles from './App.module.css';
 
@@ -64,7 +66,9 @@ export function App() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('mail');
   const [kept, setKept] = useState(0);
-  const [toast, setToast] = useState<{ text: string; run?: Run } | null>(null);
+  const [toast, setToast] = useState<{ text: string; run?: Run; busy?: boolean } | null>(null); // busy ones stay up until replaced
+  const [rev, setRev] = useState(0); // bumps after an undo from the toast, so the Apply tab looks again
+  const [ask, setAsk] = useState<{ title: string; body: string; action: string; tone?: 'berry'; go: () => void } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [menu, setMenu] = useState(false);
   const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
@@ -84,6 +88,13 @@ export function App() {
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, [hint]);
+
+  // A result message goes away on its own; a longer wait when it carries an Undo.
+  useEffect(() => {
+    if (!toast || toast.busy) return;
+    const t = setTimeout(() => setToast(null), toast.run ? 8000 : 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   useSkyBar(me ? TABS.find((t) => t.id === tab)!.mood : 'day');
 
@@ -141,7 +152,7 @@ export function App() {
 
   // Labeling is the only thing this app writes, and it can always be undone from the toast or the Label tab.
   const mark = async (ids: string[]) => {
-    setToast({ text: 'Marking…' });
+    setToast({ text: 'Marking…', busy: true });
     try {
       const run = await markToDelete(ids);
       setToast({ text: `${ids.length.toLocaleString()} marked To Delete`, run });
@@ -152,8 +163,7 @@ export function App() {
   };
 
   const markAll = async () => {
-    if (!confirm(`Label about ${estimate.toLocaleString()} emails To Delete? Nothing is deleted, and you can undo it.`)) return;
-    setToast({ text: 'Finding emails…' });
+    setToast({ text: 'Finding emails…', busy: true });
     try {
       await mark(await gather(`(${q}) -label:"${TO_DELETE}"`));
     } catch (e) {
@@ -162,10 +172,15 @@ export function App() {
     }
   };
 
+  // Marking and undoing both change your mail, so each asks first.
+  const askMarkAll = () => setAsk({ title: 'Mark To Delete?', body: `Adds the To Delete label to about ${estimate.toLocaleString()} emails. Nothing is deleted, and you can undo it.`, action: 'Mark To Delete', tone: 'berry', go: markAll });
+  const askUndo = (run: Run) => setAsk({ title: 'Undo This?', body: undoWords(run), action: 'Undo', go: () => undoToast(run) });
+
   const undoToast = async (run: Run) => {
-    setToast({ text: 'Undoing…' });
+    setToast({ text: 'Undoing…', busy: true });
     try {
       await undoRun(run);
+      setRev((r) => r + 1);
       setToast({ text: 'Undone' });
     } catch (e) {
       setToast({ text: e instanceof Error ? e.message : 'Could not undo' });
@@ -186,7 +201,7 @@ export function App() {
           <Steps />
           <ul className={styles.promises}>
             <li><ShieldIcon /><span><b>Never Deletes</b><small>Junk gets a To Delete label instead.</small></span></li>
-            <li><UndoIcon /><span><b>Undo Any Run</b><small>Your last three runs, one tap each.</small></span></li>
+            <li><UndoIcon /><span><b>Undo Any Run</b><small>Your recent runs, one tap each.</small></span></li>
           </ul>
           {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
           <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign in with Google</a>
@@ -239,7 +254,7 @@ export function App() {
         <Sort onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
-        <Label active={tab === 'label'} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} />
+        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} />
       </div>
 
       <div hidden={tab !== 'mail'}>
@@ -290,7 +305,7 @@ export function App() {
             <b className="serif">{viewName}</b>
             <span>{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}`}</span>
           </span>
-          {q && !labelId && estimate > 0 && <button className="btn btnBerry btnSmall" onClick={markAll}>Mark All To Delete</button>}
+          {q && !labelId && estimate > 0 && <button className="btn btnBerry btnSmall" onClick={askMarkAll}>Mark All To Delete</button>}
         </div>
 
         {!busy && !error && msgs.length === 0 && <p className={styles.none}>Nothing here.</p>}
@@ -354,13 +369,8 @@ export function App() {
       {page === 'help' && <Help onClose={() => setPage(null)} />}
       {page === 'about' && <About onClose={() => setPage(null)} />}
 
-      {toast && (
-        <div className={styles.toast} role="status">
-          <span>{toast.text}</span>
-          {toast.run && <button className={styles.undo} onClick={() => undoToast(toast.run!)}>Undo</button>}
-          <button className={styles.dismiss} aria-label="Dismiss" onClick={() => setToast(null)}>×</button>
-        </div>
-      )}
+      {toast && <Toast text={toast.text} onUndo={toast.run ? () => askUndo(toast.run!) : undefined} onDismiss={() => setToast(null)} />}
+      {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} tone={ask.tone} onCancel={() => setAsk(null)} onConfirm={() => { const go = ask.go; setAsk(null); go(); }} />}
     </main>
   );
 }

@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { rankOf } from '@/lib/categorize';
 import { Blaze } from './art';
-import { CheckIcon, CloseIcon } from './icons';
-import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, without } from './labeling';
+import { CheckIcon, ChevronIcon } from './icons';
+import { Confirm } from './Confirm';
+import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, without } from './labeling';
 import { countOf, dropRun, loadRuns, loadRules, pushRun, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
 
@@ -14,7 +15,7 @@ type Plan = { groups: Group[] };
 const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const n = (x: number) => x.toLocaleString();
 
-export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSignedOut: () => void; onGoSort: () => void }) {
+export function Label({ active, rev, onSignedOut, onGoSort, onToast }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void }) {
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [skip, setSkip] = useState(true);
@@ -24,7 +25,8 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
   const [error, setError] = useState('');
-  const [note, setNote] = useState('');
+  const [undoAsk, setUndoAsk] = useState<Run | null>(null);
+  const [removeAsk, setRemoveAsk] = useState<OnMailLabel | null>(null);
 
   // Kept categories and past runs live in the browser, so look again whenever this tab is opened.
   useEffect(() => {
@@ -32,7 +34,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     setRules(loadRules());
     setRuns(loadRuns());
     refreshLabels();
-  }, [active]);
+  }, [active, rev]);
 
   // The labels this app has put on your mail, with how many emails hold each.
   const refreshLabels = () =>
@@ -43,20 +45,19 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   // Takes one of our labels off every email that has it. The label itself stays in Gmail, and the run can be undone.
   const strip = async (l: OnMailLabel) => {
     const short = l.name.replace(`${PARENT}/`, '');
-    if (!confirm(`Take "${short}" off about ${n(l.count)} emails? Nothing is deleted, and you can undo it.`)) return;
     setPhase('removing');
     setError('');
-    setNote('');
     setStatus(short);
     try {
       const ids = await gather(`label:"${l.name}"`);
       if (!ids.length) {
-        setNote('Nothing to remove');
+        onToast('Nothing to remove');
       } else {
         await change(ids, [], [l.id], (k) => setFraction(k / ids.length));
-        pushRun({ at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true });
+        const run: Run = { at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true };
+        pushRun(run);
         setRuns(loadRuns());
-        setNote(`${n(ids.length)} unlabeled`);
+        onToast(`${n(ids.length)} unlabeled`, run);
       }
       setPhase(plan ? 'ready' : 'idle');
       refreshLabels();
@@ -75,7 +76,6 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   const preview = async () => {
     setPhase('finding');
     setError('');
-    setNote('');
     setPlan(null);
     try {
       // Skipping leaves out any email that already has one of our labels; To Delete is always left alone.
@@ -115,9 +115,10 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
         done += t.ids.length;
         entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids });
       }
-      pushRun({ at: Date.now(), what: 'Apply Labels', entries });
+      const run: Run = { at: Date.now(), what: 'Applied Labels', entries };
+      pushRun(run);
       setRuns(loadRuns());
-      setNote(`${n(total)} labeled`);
+      onToast(`${n(total)} emails labeled`, run);
       setPlan(null);
       setPhase('idle');
       refreshLabels();
@@ -133,7 +134,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     try {
       await undoRun(run, (k) => setFraction(k / countOf(run)));
       setRuns(loadRuns());
-      setNote(`${n(countOf(run))} ${run.removed ? 'labeled again' : 'unlabeled'}`);
+      onToast(`${n(countOf(run))} ${run.removed ? 'labeled again' : 'unlabeled'}`);
       setPhase('idle');
       refreshLabels();
     } catch (e) {
@@ -146,6 +147,23 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     setRuns(loadRuns());
   };
 
+  // The "are you sure" screens for undoing a run and for taking a label off every email.
+  const asks = (
+    <>
+      {undoAsk && <Confirm title="Undo This Run?" body={undoWords(undoAsk)} action="Undo" onCancel={() => setUndoAsk(null)} onConfirm={() => { const r = undoAsk; setUndoAsk(null); undo(r); }} />}
+      {removeAsk && (
+        <Confirm
+          title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{removeAsk.name.replace(`${PARENT}/`, '')}</span>?</>}
+          body={`Takes this label off about ${n(removeAsk.count)} emails. Nothing is deleted, and you can undo it.`}
+          action="Remove"
+          tone="berry"
+          onCancel={() => setRemoveAsk(null)}
+          onConfirm={() => { const l = removeAsk; setRemoveAsk(null); strip(l); }}
+        />
+      )}
+    </>
+  );
+
   const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
   const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
 
@@ -155,9 +173,9 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
         <h2 className="serif">Nothing Picked Yet</h2>
         <p>Pick a label first.</p>
         <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
-        {note && <p className={styles.note}><CheckIcon /> {note}</p>}
-        {runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
-        <OnMail labels={onMail} onRemove={strip} />
+        {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={forget} />}
+        <OnMail labels={onMail} onRemove={setRemoveAsk} />
+        {asks}
       </section>
     );
   }
@@ -201,10 +219,10 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
         </div>
       )}
 
-      {note && <p className={styles.note}><CheckIcon /> {note}</p>}
       {error && <p className="error">{error}</p>}
-      {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
-      {!busy && !plan && <OnMail labels={onMail} onRemove={strip} />}
+      {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={forget} />}
+      {!busy && !plan && <OnMail labels={onMail} onRemove={setRemoveAsk} />}
+      {asks}
     </section>
   );
 }
@@ -217,12 +235,12 @@ function OnMail({ labels, onRemove }: { labels: OnMailLabel[]; onRemove: (l: OnM
   return (
     <div className={styles.runs}>
       <h3 className="eyebrow">On Your Mail</h3>
-      <ul className="card">
+      <ul className={`card ${styles.plain}`}>
         {labels.map((l) => (
           <li key={l.id}>
             <Blaze name={l.name} size={12} />
             <span><b>{l.name.replace(`${PARENT}/`, '')}</b><small>{n(l.count)} emails</small></span>
-            <button className="btn btnSmall" onClick={() => onRemove(l)}>Remove From All</button>
+            <button className="btn btnSmall" onClick={() => onRemove(l)}>Remove</button>
           </li>
         ))}
       </ul>
@@ -230,18 +248,51 @@ function OnMail({ labels, onRemove }: { labels: OnMailLabel[]; onRemove: (l: OnM
   );
 }
 
+const short = (name: string) => name.replace(`${PARENT}/`, '');
+
+/** Runs saved before the wording changed say "Label Now" or "Apply Labels"; show them in the past tense like the rest. */
+const titleOf = (r: Run) => (r.what === 'Label Now' || r.what === 'Apply Labels' ? 'Applied Labels' : r.what);
+
+/** Past runs, newest first. Each row shows what it did and how many emails; open it for the label list, the date, and Undo. */
 function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => void; onForget: (r: Run) => void }) {
+  const [open, setOpen] = useState<number[]>([]);
+  const toggle = (at: number) => setOpen((o) => (o.includes(at) ? o.filter((x) => x !== at) : [...o, at]));
   return (
     <div className={styles.runs}>
       <h3 className="eyebrow">Recent Runs</h3>
-      <ul className="card">
-        {runs.map((r) => (
-          <li key={r.at}>
-            <span><b>{r.what}</b><small>{n(countOf(r))} emails · {when(r.at)}</small></span>
-            <button className="btn btnSmall" onClick={() => onUndo(r)}>Undo</button>
-            <button className={styles.x} aria-label="Forget" onClick={() => onForget(r)}><CloseIcon /></button>
-          </li>
-        ))}
+      <ul className={`card ${styles.accordion}`}>
+        {runs.map((r) => {
+          const on = open.includes(r.at);
+          return (
+            <li key={r.at}>
+              <button className={styles.runHead} aria-expanded={on} onClick={() => toggle(r.at)}>
+                <span className={styles.runText}>
+                  <span className={styles.runTop}>
+                    <b>{titleOf(r)} <small>{n(countOf(r))} emails</small></b>
+                    <time>{when(r.at)}</time>
+                  </span>
+                  <span className={styles.tags}>
+                    {r.entries.map((e) => <span key={e.labelId} className={styles.tag}><Blaze name={e.name} size={9} />{short(e.name)}</span>)}
+                  </span>
+                </span>
+                <span className={`${styles.chev} ${on ? styles.chevOpen : ''}`}><ChevronIcon /></span>
+              </button>
+              {on && (
+                <div className={styles.runBody}>
+                  <ul>
+                    {r.entries.map((e) => (
+                      <li key={e.labelId}><Blaze name={e.name} size={11} /><span>{short(e.name)}</span><b>{n(e.ids.length)}</b></li>
+                    ))}
+                  </ul>
+                  <div className={styles.runActions}>
+                    <button className="btn btnGhost btnSmall" onClick={() => onForget(r)}>Clear From History</button>
+                    <button className="btn btnSmall" onClick={() => onUndo(r)}>Undo</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
