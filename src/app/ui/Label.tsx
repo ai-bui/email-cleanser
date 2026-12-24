@@ -313,7 +313,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
-          <p className={styles.small}>Mail with an older label from this app moves to the new one. To Delete mail is left alone.</p>
+          <p className={styles.small}>Mail with an older label from this app moves to the new one.</p>
           <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
       )}
@@ -323,6 +323,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : phase === 'removing' ? 'Removing…' : 'Undoing…'}</h2>
           <div className="progress"><div style={{ width: phase === 'finding' ? '100%' : `${Math.max(4, fraction * 100)}%` }} /></div>
           <p className={styles.small}>{status}</p>
+          {phase !== 'finding' && <p className={styles.small}>Keep this screen open until it finishes.</p>}
           {phase === 'applying' && <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>}
         </div>
       )}

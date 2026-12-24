@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan a sample of 250, 500, or 1,000 emails, or all of them. Bigger scans take longer, and the screen shows the time before it starts. A sample is picked at random from all your mail, so each scan is a fresh look. It suggests labels based on who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan a sample of your emails. Bigger scans are more thorough but take longer. A sample is picked at random from all your mail, so each scan is a fresh look. It suggests labels based on who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>
@@ -21,7 +21,7 @@ export function Help({ onClose }: { onClose: () => void }) {
           <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any recent run from the same tab.</p>
         </li>
       </ol>
-      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> On the Mail tab, mark junk To Delete. When you&rsquo;re ready, open the To Delete label, tap Open in Gmail, and delete it there. This app never deletes anything.</span></p>
+      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> This app never deletes anything. To clean up, open a label in Gmail and delete its emails there.</span></p>
     </Sheet>
   );
 }

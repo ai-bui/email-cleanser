@@ -31,7 +31,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
-  const [status, setStatus] = useState('');
   const [sample, setSample] = useState<MessageSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [result, setResult] = useState<Proposal | null>(null);
@@ -212,7 +211,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     try {
       // Every scan first lists the mailbox (ids only, 500 at a time, up to 20,000), so a sample can be drawn from all of
       // it. Listing happens here rather than on the server, so the count climbs on screen instead of sitting at zero.
-      setStatus('Looking through your mail');
       const all = await gather('', (found) => setProgress({ done: found, of: 0 }));
       setTotal(all.length);
       let ids = all;
@@ -348,12 +346,15 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             </>
           ) : phase === 'scanning' ? (
             <>
-              <h2 className="serif">Reading Your Mail…</h2>
+              {/* Until the sample is picked there is no total yet, so the heading says what it is doing instead. */}
+              <h2 className="serif">{progress.of ? 'Scanning Mail…' : 'Scanning Mail for Samples…'}</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
-                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{status}{progress.done ? ` · ${progress.done.toLocaleString()} emails` : '…'}</>}
+                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
               </p>
               {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
+              {/* The scan runs in this page, so it stops if the app is closed; what it read so far is saved and can be resumed. */}
+              <p className={styles.lede}>Keep this screen open until it finishes. If you leave, you can pick up where it stopped.</p>
               {progress.of > 0 && (
                 <div className={styles.sizes}>
                   <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>
@@ -431,10 +432,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <div className={styles.head}>
             <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}</span></h3>
             <span className={styles.bulk}>
-              <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
-              <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
               {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
               {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
+              <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
+              <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
             </span>
           </div>
           {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.</p>}
