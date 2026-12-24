@@ -22,7 +22,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Label From the Mail Tab</b>
-          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included. It replaces the label it had from this app, and you can undo it.</p>
+          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included. It replaces the label it had from this app. Remove Label in the same list takes it off instead. You can undo either.</p>
         </li>
         <li>
           <b>Label New Mail</b>

@@ -8,7 +8,7 @@ import { Info } from './Info';
 import { Label } from './Label';
 import { About, Help } from './Pages';
 import { Confirm } from './Confirm';
-import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, moveTo, oursOn, undoRun, undoWords, undoneWords, without } from './labeling';
+import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, moveTo, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { loadRules, type Run, type UndoEntry } from './rules';
 import { Sheet, sheetPops } from './Sheet';
@@ -228,6 +228,56 @@ export function App() {
       if (e instanceof SignedOut) setMe(null);
       else setToast({ text: e instanceof Error ? e.message : 'Could not label them.' });
     }
+  };
+
+  // Takes this app's label off the open email, or off every email the list shows. Your own labels stay.
+  const unlabelOpen = async () => {
+    if (!open) return;
+    const m = open;
+    setToast({ text: 'Removing…', busy: true });
+    try {
+      const old = oldOf(m);
+      const run = await unlabel('Removed Label', old);
+      if (!run) return setToast({ text: 'No label from this app' });
+      const gone = new Set(old.map((o) => o.labelId));
+      setOpen((cur) => (cur?.id === m.id ? { ...cur, labelIds: cur.labelIds.filter((x) => !gone.has(x)) } : cur));
+      setRev((r) => r + 1);
+      setToast({ text: 'Label removed', run });
+    } catch (e) {
+      if (e instanceof SignedOut) setMe(null);
+      else setToast({ text: e instanceof Error ? e.message : 'Could not remove it.' });
+    }
+  };
+
+  const unlabelAll = async (query: string) => {
+    setToast({ text: 'Finding emails…', busy: true });
+    try {
+      const old = await oursOn(await gather(query));
+      setToast({ text: 'Removing…', busy: true });
+      const run = await unlabel('Removed Labels', old);
+      if (!run) return setToast({ text: 'No labels from this app here' });
+      setRev((r) => r + 1);
+      setReload((r) => r + 1);
+      const count = new Set(old.flatMap((o) => o.ids)).size;
+      setToast({ text: `${count.toLocaleString()} unlabeled`, run });
+    } catch (e) {
+      if (e instanceof SignedOut) setMe(null);
+      else setToast({ text: e instanceof Error ? e.message : 'Could not remove them.' });
+    }
+  };
+
+  const pickRemove = () => {
+    const target = picking;
+    setPicking(null);
+    if (!target) return;
+    if (target.kind === 'one') return void unlabelOpen();
+    setAsk({
+      title: 'Remove Labels?',
+      body: `Takes this app's labels off the ${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'} here. Your own Gmail labels stay. Nothing is deleted, and you can undo it.`,
+      action: 'Remove',
+      tone: 'berry',
+      go: () => unlabelAll(target.query),
+    });
   };
 
   // A pick from the label list: one email changes straight away (it's easy to undo); a whole list asks first.
@@ -457,6 +507,10 @@ export function App() {
               );
             })}
           </ul>
+          {/* Taking the label off without putting another on: for one email only when it has one of ours. */}
+          {(picking.kind === 'all' || openLabel) && (
+            <button className={`btn btnBerry btnWide ${styles.pickRemove}`} onClick={pickRemove}>{picking.kind === 'one' ? 'Remove Label' : 'Remove Labels From These'}</button>
+          )}
           {pickable.length === 1 && <p className={`muted ${styles.pickNote}`}>Other labels show here once you apply some from the Labels tab.</p>}
           <p className={`muted ${styles.pickNote}`}>Replaces the label it has from this app, if any. Your own Gmail labels stay. Nothing is deleted, and you can undo it.</p>
         </Sheet>

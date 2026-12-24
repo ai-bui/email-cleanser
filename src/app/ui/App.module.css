@@ -90,3 +90,4 @@
 .pick button.pickDelete { color: var(--berry); }
 /* The open email's label from this app, under its sender line. */
 .mailLabel { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 2px 10px; border-radius: 99px; background: var(--lichen); color: var(--spruce); font-size: 13px; font-weight: 600; }
+.pickRemove { margin-top: 14px; }

@@ -119,6 +119,16 @@ export async function oursOn(ids: string[]): Promise<UndoEntry[]> {
   return out;
 }
 
+/** Takes our labels off these emails (`old` says which each has) and adds none. Saved as a run, so undo puts them back. */
+export async function unlabel(what: string, old: UndoEntry[]): Promise<Run | null> {
+  const has = old.filter((o) => o.ids.length);
+  if (!has.length) return null;
+  for (const o of has) await change(o.ids, [], [o.labelId]);
+  const run: Run = { at: Date.now(), what, entries: has, removed: true };
+  pushRun(run);
+  return run;
+}
+
 export const markToDelete = (ids: string[], old: UndoEntry[] = []) => moveTo('Marked To Delete', TO_DELETE, ids, old);
 
 const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emails'}`;
