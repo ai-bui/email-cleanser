@@ -48,7 +48,7 @@ test('moving mail anywhere dangerous is refused, whatever the body says', () => 
     ['POST', '/labels', JSON.stringify({ name: 'Work' })],
     ['POST', '/labels', JSON.stringify({ name: 'Cleanser/a/b' })],
     ['POST', '/labels', JSON.stringify({ name: 'Cleanser', color: 'x' })],
-    ['DELETE', '/labels/Label_1', undefined],
+    ['DELETE', '/labels/INBOX', undefined], // deleting our own labels is allowed; see the test for deleteOurLabel
   ];
   for (const [method, path, body] of bad) assert.throws(() => assertSafe(method, path, body), UnsafeRequest, `${method} ${path} ${body}`);
 });
@@ -214,4 +214,21 @@ test('only filters this app made are listed or removed', async () => {
   assert.equal((await createOurFilter('t', 'Label_1', 'from:walmart.com', fake)).id, 'new');
   await assert.rejects(createOurFilter('t', 'Label_2', 'from:walmart.com', fake), UnsafeRequest); // your label, not ours
   assert.equal(posted.length, 1);
+});
+
+test('only labels this app made can be deleted, and never a system one', async () => {
+  const { deleteOurLabel } = await import('../src/lib/gmail.ts');
+  assertSafe('DELETE', '/labels/Label_12');
+  for (const path of ['/labels/INBOX', '/labels/TRASH', '/labels/abc', '/labels']) assert.throws(() => assertSafe('DELETE', path), UnsafeRequest, path);
+  const names: Record<string, string> = { Label_1: 'Cleanser/Shopping', Label_2: 'Receipts', Label_3: 'Cleanser' };
+  const deleted: string[] = [];
+  const fake = (async (url: string, init: RequestInit) => {
+    const id = String(url).split('/').pop()!;
+    if (init.method === 'DELETE') return (deleted.push(id), new Response(null, { status: 204 }));
+    return new Response(JSON.stringify({ id, name: names[id], type: 'user' }));
+  }) as unknown as typeof fetch;
+  await deleteOurLabel('t', 'Label_1', fake);
+  await deleteOurLabel('t', 'Label_3', fake); // the empty parent, once its labels are gone
+  await assert.rejects(deleteOurLabel('t', 'Label_2', fake), UnsafeRequest); // yours
+  assert.deepEqual(deleted, ['Label_1', 'Label_3']);
 });

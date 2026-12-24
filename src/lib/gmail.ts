@@ -4,7 +4,8 @@
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 // Every request the app is allowed to make: method plus a path pattern. Reads, making our own labels, and adding or
-// removing labels people made (ours, or yours when you ask). There is no path here for trashing or deleting mail, or moving it between folders.
+// removing labels people made (ours, or yours when you ask), and deleting our own labels. There is no path here for
+// trashing or deleting mail, or moving it between folders.
 const ALLOWED: [method: string, path: RegExp][] = [
   ['GET', /^\/profile$/],
   ['GET', /^\/labels$/],
@@ -13,6 +14,8 @@ const ALLOWED: [method: string, path: RegExp][] = [
   ['GET', /^\/messages\/[\w-]+$/],
   ['POST', /^\/labels$/],
   ['POST', /^\/messages\/batchModify$/],
+  // Deleting a label takes it off every email and drops it from the list; the emails stay. Only ours: see deleteOurLabel.
+  ['DELETE', /^\/labels\/Label_\d+$/],
   // Gmail filters that label new mail as it arrives. Each one may only add one of our labels (checked below), and
   // removing a filter changes no email.
   ['GET', /^\/settings\/filters$/],
@@ -339,4 +342,11 @@ export async function removeOurFilter(token: string, id: string, doFetch: Fetch 
   }
   if (!asOurs(f, await ourLabelNames(token, doFetch))) throw new UnsafeRequest(`Refused: filter ${id} isn't one this app made`);
   await gmailFetch<unknown>(token, 'DELETE', `/settings/filters/${id}`, {}, doFetch);
+}
+
+/** Deletes one of our labels from Gmail. Gmail takes it off every email first; no email is deleted. Yours are refused. */
+export async function deleteOurLabel(token: string, id: string, doFetch: Fetch = fetch): Promise<void> {
+  const label = await gmailFetch<Label>(token, 'GET', `/labels/${id}`, {}, doFetch);
+  if (label.name !== PARENT && !label.name.startsWith(`${PARENT}/`)) throw new UnsafeRequest(`Refused: ${id} isn't a label this app made`);
+  await gmailFetch<unknown>(token, 'DELETE', `/labels/${id}`, {}, doFetch);
 }

@@ -119,18 +119,33 @@ export const undoWords = (run: Run) => {
 /** What an undo did, for the message afterwards. Both Undo buttons say the same thing. */
 export const undoneWords = (run: Run) => `${countOf(run).toLocaleString()} ${run.removed ? 'labeled again' : 'unlabeled'}`;
 
+/** Deletes one of our labels from Gmail, which takes it off every email. The emails stay. */
+export const deleteLabel = (id: string) => call('/api/label/delete', { id });
+
 export async function undoRun(run: Run, onProgress?: (done: number) => void) {
+  // Labels are found by name: one of ours that Remove deleted comes back as a new label with a new id. One that's gone
+  // has nothing left to take off.
+  const live = new Map((await countedLabels()).map((l) => [l.name, l.id]));
+  const back = async (name: string, oldId: string) => {
+    const id = live.get(name);
+    if (id) return id;
+    if (!isOurs(name)) return oldId;
+    const made = await ensure([PARENT, name]);
+    live.set(name, made[name]);
+    return made[name];
+  };
   let done = 0;
   for (const e of run.entries) {
     // Undoing a run that added a label takes it off again; undoing one that removed it puts it back.
-    await change(e.ids, run.removed ? [e.labelId] : [], run.removed ? [] : [e.labelId], (n) => onProgress?.(done + n));
+    if (run.removed) await change(e.ids, [await back(e.name, e.labelId)], [], (n) => onProgress?.(done + n));
+    else if (live.has(e.name)) await change(e.ids, [], [live.get(e.name)!], (n) => onProgress?.(done + n));
     // Emails this run moved from an older label go back to it.
-    for (const o of e.old ?? []) if (o.ids.length) await change(o.ids, [o.labelId], []);
+    for (const o of e.old ?? []) if (o.ids.length) await change(o.ids, [await back(o.name, o.labelId)], []);
     done += e.ids.length;
   }
   // Filters go with the run: undoing an apply takes away the ones it made, and undoing a removal makes them again.
   for (const f of run.filters ?? []) {
-    if (run.removed) await makeFilter(f.labelId, f.q);
+    if (run.removed) await makeFilter(await back(f.name, f.labelId), f.q);
     else await removeFilter(f.id);
   }
   dropRun(run.at);

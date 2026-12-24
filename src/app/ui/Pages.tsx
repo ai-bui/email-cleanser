@@ -26,7 +26,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Remove Labels and Filters</b>
-          <p>On the Apply tab, Remove under Labels From This App or Your Labels In Gmail takes that label off every email. The label stays in Gmail&rsquo;s list, and you can undo it. Removing one of this app&rsquo;s labels also removes its filter. Remove under Filters Created From This App stops new mail getting that label; emails that already have it keep it.</p>
+          <p>On the Apply tab, Remove under Labels From This App deletes that label from Gmail, takes it off every email, and removes its filter. Remove under Your Labels In Gmail takes your label off every email but keeps it in Gmail&rsquo;s list. Both can be undone, and your emails always stay. Remove under Filters Created From This App stops new mail getting that label; emails that already have it keep it.</p>
         </li>
       </ol>
       <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> This app never deletes anything. To clean up, open a label in Gmail and delete its emails there.</span></p>
@@ -40,7 +40,7 @@ export function About({ onClose }: { onClose: () => void }) {
       <div className={styles.prose}>
         <p>Email Cleanser sorts Gmail into tidy labels. It suggests labels for your mail by sender and kind, and you pick which to apply.</p>
         <h3 className="eyebrow">Your Mail</h3>
-        <p>It adds and removes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
+        <p>It adds, removes, and deletes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
         <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser. Nothing is stored on a server.</p>
       </div>

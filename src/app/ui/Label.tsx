@@ -9,7 +9,7 @@ import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
-import { PARENT, SignedOut, TO_DELETE, change, countedLabels, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
+import { PARENT, SignedOut, TO_DELETE, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
 import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
@@ -95,13 +95,13 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     refreshLabels();
   }, [active, rev]);
 
-  // The labels on your mail, ours and yours, with how many emails hold each. Removing only takes a label off emails;
-  // the label itself stays in Gmail. Empty ones are hidden, since there's nothing left to remove.
+  // The labels on your mail, ours and yours, with how many emails hold each. Ours show even when empty, so a leftover
+  // can be deleted; yours only show with mail on them, since Remove just takes them off emails.
   const refreshLabels = () => {
     countedLabels(true).then((all) => {
-      const used = all.filter((l) => l.count > 0).map(({ id, name, count, type }) => ({ id, name, count, type }));
-      setOnMail(used.filter((l) => isOurs(l.name)));
-      setYours(used.filter((l) => l.type === 'user' && !isOurs(l.name) && l.name !== PARENT));
+      const rows = all.map(({ id, name, count, type }) => ({ id, name, count, type }));
+      setOnMail(rows.filter((l) => isOurs(l.name)));
+      setYours(rows.filter((l) => l.count > 0 && l.type === 'user' && !isOurs(l.name) && l.name !== PARENT));
     }).catch(() => {});
     listFilters().then((f) => {
       setCanFilter(f !== null);
@@ -109,8 +109,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     }).catch(() => {});
   };
 
-  // Takes a label off every email that has it. The label itself stays in Gmail, and the run can be undone. Its filters
-  // go too, so new mail doesn't keep getting a label you just cleared; undo makes them again.
+  // Takes a label off every email that has it, and the run can be undone. One of ours is then deleted from Gmail, and
+  // its filters go too, so nothing is left behind; undo makes the label and filters again. Yours stays in Gmail's list.
   const strip = async (l: OnMailLabel) => {
     const short = shortName(l.name);
     setPhase('removing');
@@ -120,14 +120,22 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       const ids = await gather(`label:"${l.name}"`);
       const gone = filters.filter((f) => f.labelId === l.id);
       for (const f of gone) await removeFilter(f.id);
-      if (!ids.length && !gone.length) {
+      const ours = isOurs(l.name);
+      if (!ids.length && !gone.length && !ours) {
         onToast('Nothing to remove');
       } else {
         await change(ids, [], [l.id], (k) => setFraction(k / ids.length));
-        const run: Run = { at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true, filters: gone };
+        if (ours) {
+          await deleteLabel(l.id);
+          // The Cleanser parent goes too once its last label is gone, so Gmail's list has nothing of ours left.
+          const left = await countedLabels();
+          const parent = left.find((x) => x.name === PARENT);
+          if (parent && !left.some((x) => isOurs(x.name))) await deleteLabel(parent.id);
+        }
+        const run: Run = { at: Date.now(), what: `${ours ? 'Deleted' : 'Removed'} ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true, filters: gone };
         pushRun(run);
         setRuns(loadRuns());
-        onToast(`${n(ids.length)} unlabeled`, run);
+        onToast(ours ? `${short} deleted` : `${n(ids.length)} unlabeled`, run);
       }
       setPhase(plan ? 'ready' : 'idle');
       refreshLabels();
@@ -349,7 +357,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {removeAsk && (
         <Confirm
           title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{shortName(removeAsk.name)}</span>?</>}
-          body={`Takes this label off about ${n(removeAsk.count)} emails${filters.some((f) => f.labelId === removeAsk.id) ? ', and its filter stops labeling new mail' : ''}. The label stays in Gmail, nothing is deleted, and you can undo it.`}
+          body={isOurs(removeAsk.name)
+            ? `${removeAsk.count ? `Deletes this label from Gmail and takes it off ${n(removeAsk.count)} ${removeAsk.count === 1 ? 'email' : 'emails'}` : 'Deletes this empty label from Gmail'}${filters.some((f) => f.labelId === removeAsk.id) ? '. Its filter stops labeling new mail' : ''}. Your emails stay, and you can undo it.`
+            : `Takes your label off about ${n(removeAsk.count)} emails. The label stays in Gmail, your emails stay, and you can undo it.`}
           action="Remove"
           tone="berry"
           onCancel={() => setRemoveAsk(null)}
