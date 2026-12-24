@@ -2,7 +2,8 @@ import type { CustomDef } from '@/lib/customRule';
 // What the browser remembers: the categories you kept, and a short history of label runs so each can be undone.
 export type SavedRule = { key: string; name: string; q: string };
 export type UndoEntry = { labelId: string; name: string; ids: string[] };
-export type Run = { at: number; what: string; entries: UndoEntry[] };
+/** What one run changed, so it can be undone. A `removed` run took its labels off, so undoing puts them back. */
+export type Run = { at: number; what: string; entries: UndoEntry[]; removed?: boolean };
 
 const RULES = 'cleanser.rules';
 const RUNS = 'cleanser.runs';

@@ -18,7 +18,8 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [skip, setSkip] = useState(true);
-  const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
+  const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
@@ -30,7 +31,39 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     if (!active) return;
     setRules(loadRules());
     setRuns(loadRuns());
+    refreshLabels();
   }, [active]);
+
+  // The labels this app has put on your mail, with how many emails hold each.
+  const refreshLabels = () =>
+    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j: { labels: { id: string; name: string; count?: number }[] }) =>
+      setOnMail(j.labels.filter((l) => l.name.startsWith(`${PARENT}/`)).map((l) => ({ id: l.id, name: l.name, count: l.count ?? 0 }))),
+    ).catch(() => {});
+
+  // Takes one of our labels off every email that has it. The label itself stays in Gmail, and the run can be undone.
+  const strip = async (l: OnMailLabel) => {
+    const short = l.name.replace(`${PARENT}/`, '');
+    if (!confirm(`Take "${short}" off about ${n(l.count)} emails? Nothing is deleted, and you can undo it.`)) return;
+    setPhase('removing');
+    setError('');
+    setNote('');
+    setStatus(short);
+    try {
+      const ids = await gather(`label:"${l.name}"`);
+      if (!ids.length) {
+        setNote('Nothing to remove');
+      } else {
+        await change(ids, [], [l.id], (k) => setFraction(k / ids.length));
+        pushRun({ at: Date.now(), what: `Removed ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true });
+        setRuns(loadRuns());
+        setNote(`${n(ids.length)} unlabeled`);
+      }
+      setPhase(plan ? 'ready' : 'idle');
+      refreshLabels();
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   const fail = (e: unknown) => {
     if (e instanceof SignedOut) return onSignedOut();
@@ -87,6 +120,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
       setNote(`${n(total)} labeled`);
       setPlan(null);
       setPhase('idle');
+      refreshLabels();
     } catch (e) {
       fail(e);
     }
@@ -99,8 +133,9 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     try {
       await undoRun(run, (k) => setFraction(k / countOf(run)));
       setRuns(loadRuns());
-      setNote(`${n(countOf(run))} unlabeled`);
+      setNote(`${n(countOf(run))} ${run.removed ? 'labeled again' : 'unlabeled'}`);
       setPhase('idle');
+      refreshLabels();
     } catch (e) {
       fail(e);
     }
@@ -111,7 +146,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     setRuns(loadRuns());
   };
 
-  const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing';
+  const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
   const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
 
   if (!rules.length && phase === 'idle') {
@@ -122,6 +157,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
         <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
         {note && <p className={styles.note}><CheckIcon /> {note}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
+        <OnMail labels={onMail} onRemove={strip} />
       </section>
     );
   }
@@ -143,7 +179,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
 
       {busy && (
         <div className={`card ${styles.card}`}>
-          <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : 'Undoing…'}</h2>
+          <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : phase === 'removing' ? 'Removing…' : 'Undoing…'}</h2>
           <div className="progress"><div style={{ width: phase === 'finding' ? '100%' : `${Math.max(4, fraction * 100)}%` }} /></div>
           <p className={styles.small}>{status}</p>
         </div>
@@ -168,7 +204,29 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
       {note && <p className={styles.note}><CheckIcon /> {note}</p>}
       {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
+      {!busy && !plan && <OnMail labels={onMail} onRemove={strip} />}
     </section>
+  );
+}
+
+type OnMailLabel = { id: string; name: string; count: number };
+
+/** Every label this app has put on your mail, each with a way to take it off all of those emails at once. */
+function OnMail({ labels, onRemove }: { labels: OnMailLabel[]; onRemove: (l: OnMailLabel) => void }) {
+  if (!labels.length) return null;
+  return (
+    <div className={styles.runs}>
+      <h3 className="eyebrow">On Your Mail</h3>
+      <ul className="card">
+        {labels.map((l) => (
+          <li key={l.id}>
+            <Blaze name={l.name} size={12} />
+            <span><b>{l.name.replace(`${PARENT}/`, '')}</b><small>{n(l.count)} emails</small></span>
+            <button className="btn btnSmall" onClick={() => onRemove(l)}>Remove From All</button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -67,7 +67,8 @@ export const markToDelete = (ids: string[]) => addLabel('Marked To Delete', TO_D
 export async function undoRun(run: Run, onProgress?: (done: number) => void) {
   let done = 0;
   for (const e of run.entries) {
-    await change(e.ids, [], [e.labelId], (n) => onProgress?.(done + n));
+    // Undoing a run that added a label takes it off again; undoing one that removed it puts it back.
+    await change(e.ids, run.removed ? [e.labelId] : [], run.removed ? [] : [e.labelId], (n) => onProgress?.(done + n));
     done += e.ids.length;
   }
   dropRun(run.at);
