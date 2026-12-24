@@ -24,7 +24,7 @@ function Filters({ filters, onRemove }: { filters: OurFilter[]; onRemove: (f: Ou
   if (!filters.length) return null;
   return (
     <div className={styles.runs}>
-      <h3 className="eyebrow">Labeling New Mail</h3>
+      <h3 className="eyebrow">Filters Created From This App</h3>
       <ul className={`card ${styles.plain}`}>
         {filters.map((f) => (
           <li key={f.id}>
