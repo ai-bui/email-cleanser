@@ -77,6 +77,8 @@ export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(CUSTOM, JS
 
 // Yes-or-no choices that stick between visits, such as scanning only unlabeled mail.
 export const SCAN_UNLABELED = 'cleanser.scanUnlabeled';
+export const SCAN_TO_DELETE = 'cleanser.scanToDelete';
+export const SCAN_TO_DELETE_OPTIONS = 'cleanser.scanToDeleteOptions';
 export const APPLY_UNLABELED = 'cleanser.applyUnlabeled';
 export const APPLY_FILTERS = 'cleanser.applyFilters';
 export const loadFlag = (key: string, fallback: boolean) => {
@@ -84,3 +86,12 @@ export const loadFlag = (key: string, fallback: boolean) => {
   return v === null ? fallback : v === '1';
 };
 export const saveFlag = (key: string, on: boolean) => localStorage.setItem(key, on ? '1' : '0');
+/** A saved setting that's more than yes or no, falling back when it's missing or unreadable. */
+export const loadSetting = <T,>(key: string, fallback: T): T => {
+  try {
+    return { ...fallback, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
+  } catch {
+    return fallback;
+  }
+};
+export const saveSetting = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));

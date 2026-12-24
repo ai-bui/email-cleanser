@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
-import { pickSample, propose } from '@/lib/categorize';
+import { DEFAULT_JUNK, pickSample, propose, toDeleteRule, type JunkOptions } from '@/lib/categorize';
 import { groupOf, sendersOf, type Grouping } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
@@ -19,7 +19,7 @@ import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadResult, loadScan, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
-import { SCAN_UNLABELED, loadCustom, loadFlag, loadNames, loadRules, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
+import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, saveSetting, loadCustom, loadFlag, loadNames, loadRules, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
@@ -27,6 +27,8 @@ const BATCH = 25;
 const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,000', 1000], ['Everything', 0]];
 
 type Open = { kind: 'cat'; key: string };
+
+const JUNK_AGES: [string, number][] = [['1 Month', 1], ['3 Months', 3], ['6 Months', 6], ['1 Year', 12]];
 
 export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail }: { rev: number; dismiss: number; onSearch: (q: string) => void; onOpenMail: (m: MessageSummary) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
@@ -36,6 +38,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [total, setTotal] = useState(0);
   const [onlyNew, setOnlyNew] = useState(true); // the checkbox: sample only mail this app hasn't labeled
   const [scope, setScope] = useState(false); // whether the suggestions on screen came from unlabeled mail only
+  const [findJunk, setFindJunk] = useState(true); // the checkbox: suggest To Delete for mail that looks safe to delete
+  const [junkOpts, setJunkOpts] = useState<JunkOptions>(DEFAULT_JUNK); // what counts as safe to delete
+  const junk = useRef<JunkOptions | null>(null); // the To Delete options of the scan on screen (or running), if it suggests one
+  const [junkShown, setJunkShown] = useState<JunkOptions | null>(null); // the same, for showing the rule in words
+  const setJunk = (o: JunkOptions | null) => { junk.current = o; setJunkShown(o); };
+  const pickJunk = (o: JunkOptions) => { setJunkOpts(o); saveSetting(SCAN_TO_DELETE_OPTIONS, o); };
   const [result, setResult] = useState<Proposal | null>(null);
   const [error, setError] = useState('');
   const [rules, setRules] = useState<SavedRule[]>([]);
@@ -63,6 +71,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setNames(loadNames());
     setCustoms(loadCustom());
     setOnlyNew(loadFlag(SCAN_UNLABELED, true));
+    setFindJunk(loadFlag(SCAN_TO_DELETE, true));
+    setJunkOpts(loadSetting(SCAN_TO_DELETE_OPTIONS, DEFAULT_JUNK));
     // The last finished scan's suggestions come back; a cut-off scan, if there is one, shows above them.
     Promise.all([loadScan(), showLast()]).then(([s, had]) => {
       if (s && s.next < s.ids.length) setSaved(s);
@@ -166,7 +176,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       setSample(r.got);
       setTotal(r.total);
       setScope(!!r.unlabeled);
-      setResult(propose(r.got, undefined, r.groups ? groupOf(r.groups) : {}));
+      // Set directly rather than through setJunk, so this stays safe to call from the first effect.
+      junk.current = r.toDelete ?? null;
+      setJunkShown(r.toDelete ?? null);
+      setResult(propose(r.got, undefined, r.groups ? groupOf(r.groups) : {}, junk.current));
       setGrouping(r.groups ? 'done' : 'idle');
       return true;
     });
@@ -183,9 +196,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const groups: Grouping | undefined = res?.ok ? (await res.json()).groups : undefined;
     if (id !== groupRun.current) return; // a newer scan started meanwhile, so this answer is about old mail
     if (!groups?.length) return setGrouping('failed');
-    setResult(propose(got, undefined, groupOf(groups)));
+    setResult(propose(got, undefined, groupOf(groups), junk.current));
     setGrouping('done');
-    saveResult({ total, got, groups, unlabeled });
+    saveResult({ total, got, groups, unlabeled, toDelete: junk.current });
   };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
@@ -218,6 +231,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       // it. Listing happens here rather than on the server, so the count climbs on screen instead of sitting at zero.
       // With the box checked, mail that already has one of this app's labels is left out, so the scan finds what's left.
       const unlabeled = onlyNew;
+      setJunk(findJunk ? junkOpts : null);
       const q = unlabeled ? without((await countedLabels()).filter((l) => isOurs(l.name)).map((l) => l.name)) : '';
       const all = await gather(q, (found) => setProgress({ done: found, of: 0 }));
       if (!all.length) throw new Error(unlabeled ? 'All your mail already has a label from this app.' : 'No mail was found.');
@@ -266,7 +280,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const state = () => {
       let safe = 0;
       while (finished.has(safe)) safe++;
-      return { size: sz, total: all, ids, next: Math.min(safe * BATCH, ids.length), got, unlabeled };
+      return { size: sz, total: all, ids, next: Math.min(safe * BATCH, ids.length), got, unlabeled, toDelete: junk.current };
     };
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
@@ -304,12 +318,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     }
     if (!got.length) throw new Error('No mail was read. Try again.');
     saveReadRate(got.length - had, Date.now() - began);
-    saveResult({ total: all, got, unlabeled });
+    saveResult({ total: all, got, unlabeled, toDelete: junk.current });
     clearScan();
     setSaved(null);
     live.current = null;
     setSample(got);
-    setResult(propose(got));
+    setResult(propose(got, undefined, {}, junk.current));
     setPhase('done');
     group(got, all, unlabeled);
   };
@@ -327,6 +341,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setSize(s.size);
     setTotal(s.total);
     setScope(!!s.unlabeled);
+    setJunk(s.toDelete ?? null);
     stop.current = false;
     pause.current = false;
     read(s.ids, [...s.got], s.next, s.total, s.size, !!s.unlabeled).catch(failScan);
@@ -401,6 +416,28 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 title="Only Unlabeled Mail"
                 note={onlyNew ? 'Skips mail that already has a label from this app' : 'Samples from all your mail'}
               />
+              <Check
+                checked={findJunk}
+                onChange={(on) => { setFindJunk(on); saveFlag(SCAN_TO_DELETE, on); }}
+                title="Suggest To Delete"
+                note={findJunk ? 'Mail that looks safe to delete gets its own suggestion' : 'Every email goes in a topic label'}
+              />
+              {/* What counts as safe to delete. Starred and important mail is always left out, so that isn't a choice. */}
+              {findJunk && (
+                <div className={styles.junk}>
+                  <p className="eyebrow">Older Than</p>
+                  <div className={styles.sizes}>
+                    {JUNK_AGES.map(([label, m]) => <button key={m} className={`chip ${junkOpts.months === m ? 'chipOn' : ''}`} onClick={() => pickJunk({ ...junkOpts, months: m })}>{label}</button>)}
+                  </div>
+                  <Check
+                    checked={junkOpts.unreadOnly}
+                    onChange={(on) => pickJunk({ ...junkOpts, unreadOnly: on })}
+                    title="Unread Only"
+                    note={junkOpts.unreadOnly ? 'Mail you opened stays in its topic label' : 'Opened mail can go in To Delete too'}
+                  />
+                  <p className={styles.lede}>{toDeleteRule(junkOpts).words}</p>
+                </div>
+              )}
               <p className={styles.lede}>{size ? `Takes ${minutesWords(scanMinutes(size))}.` : 'Takes a few minutes. You\'ll see the exact time first.'}</p>
               <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
             </>
@@ -463,7 +500,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               const on = keptKey(c.key);
               const isOpen = expanded.includes(c.key);
               return (
-                <li key={c.key} className={on ? styles.on : ''}>
+                <li key={c.key} className={`${on ? styles.on : ''} ${c.kind === 'delete' ? styles.junkRow : ''}`}>
                   <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(c.key)}>
                     <Blaze name={nameOf(c)} />
                     <span className={styles.text}><b>{nameOf(c)}</b><small>{percent(c.share)} of scanned mail</small></span>
@@ -472,7 +509,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                   <button className={styles.keep} aria-pressed={on} aria-label={`Pick ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
                   {isOpen && (
                     <div className={styles.panel}>
-                      {/* A group lists its companies, each a search of its own, so one can still be looked at (or marked To Delete) alone. */}
+                      {/* A group lists its companies, each a search of its own, so one can still be looked at (or labeled) alone. */}
+                      {/* To Delete says what's in it, so you know why each email landed there before picking it. */}
+                      {c.kind === 'delete' && junkShown && <p className={styles.junkWords}>{toDeleteRule(junkShown).words} Picking it puts them in To Delete, not in the labels below.</p>}
                       {c.parts ? (
                         <div className={styles.parts}>
                           {c.parts.map((p) => <button key={p.q} className="chip" onClick={() => onSearch(p.q)}>{p.name}<small>{p.count.toLocaleString()}</small></button>)}
@@ -488,7 +527,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                         </form>
                       ) : (
                         <div className={styles.actions}>
-                          <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
+                          {/* To Delete keeps its name, since that's the label Gmail cleanup works from. */}
+                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>}
                           <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                         </div>

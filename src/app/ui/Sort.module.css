@@ -57,3 +57,11 @@
 .from, .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .from { font-weight: 500; }
 .subject { font-size: 13.5px; color: var(--muted); }
+
+/* The To Delete options sit under their checkbox, set in a little so they read as part of it. */
+.junk { display: grid; gap: 10px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
+.junk .eyebrow { margin: 0; }
+/* The To Delete suggestion is tinted berry so it stands out from the topic labels. */
+.list li.junkRow { background: color-mix(in srgb, var(--berry-soft) 55%, var(--card)); }
+.list li.junkRow.on { background: var(--berry-soft); }
+.junkWords { margin: 0 0 10px; color: var(--berry); font-size: 13.5px; line-height: 1.45; }

@@ -1,10 +1,11 @@
 import type { MessageSummary } from '@/lib/gmail';
+import type { JunkOptions } from '@/lib/categorize';
 import type { Grouping } from '@/lib/group';
 
 // A scan in progress, kept in the browser's database (IndexedDB) because thousands of emails are too big for the
 // small storage the rest of the app uses. It lets a scan that was cut off carry on instead of starting over.
-// `unlabeled`: the sample came only from mail without a label from this app.
-export type SavedScan = { savedAt: number; size: number; total: number; ids: string[]; next: number; got: MessageSummary[]; unlabeled?: boolean };
+// `unlabeled`: the sample came only from mail without a label from this app. `toDelete`: the To Delete options, when likely junk got its own suggestion.
+export type SavedScan = { savedAt: number; size: number; total: number; ids: string[]; next: number; got: MessageSummary[]; unlabeled?: boolean; toDelete?: JunkOptions | null };
 
 const DAY = 24 * 60 * 60 * 1000; // the mailbox changes, so an old scan isn't worth carrying on
 const NAME = 'cleanser';
@@ -34,7 +35,7 @@ async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRe
 
 // The last finished scan, so its suggestions are still there after the phone closes the app. Kept for a week, since
 // they describe patterns in your mail rather than exact counts.
-export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping; unlabeled?: boolean };
+export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping; unlabeled?: boolean; toDelete?: JunkOptions | null };
 const WEEK = 7 * DAY;
 
 export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, 'result'));

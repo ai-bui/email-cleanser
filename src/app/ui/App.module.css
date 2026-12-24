@@ -77,3 +77,16 @@
 .navOn .navIcon { background: var(--tint); }
 .badge { position: absolute; top: -2px; right: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--spruce); color: #f6f4ec; font-style: normal; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--paper); }
 
+
+/* The email's label picker: one tappable row per label, the current one greyed with a note. */
+.pick { margin: 0; padding: 0; list-style: none; }
+.pick li { border-bottom: 1px solid var(--line); }
+.pick li:last-child { border-bottom: 0; }
+.pick button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 4px; background: none; border: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+.pick button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick button:disabled { cursor: default; opacity: 0.6; }
+.pick small { color: var(--muted); font-size: 12.5px; }
+.pickNote { margin: 14px 0 0; font-size: 13px; }
+.pick button.pickDelete { color: var(--berry); }
+/* The open email's label from this app, under its sender line. */
+.mailLabel { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 2px 10px; border-radius: 99px; background: var(--lichen); color: var(--spruce); font-size: 13px; font-weight: 600; }

@@ -9,7 +9,7 @@ export type Category = {
   name: string;
   /** A Gmail search that finds this category across the whole mailbox, so a rule can reuse it later. */
   q: string;
-  kind: 'builtin' | 'group' | 'sender' | 'subject';
+  kind: 'builtin' | 'group' | 'sender' | 'subject' | 'delete';
   count: number;
   share: number; // fraction of the sample, 0 to 1
   ids: string[]; // sample emails in it, newest first
@@ -25,6 +25,30 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
 const RECEIPT = /\b(receipt|invoice|order|your order|confirmation|payment)\b/i;
 
 type Builtin = { key: string; name: string; q: string; test: (m: MessageSummary, now: number) => boolean };
+
+const MONTH = 30 * 24 * 60 * 60 * 1000;
+
+/** What counts as safe to delete, as picked on the scan card. */
+export type JunkOptions = { months: number; unreadOnly: boolean };
+export const DEFAULT_JUNK: JunkOptions = { months: 3, unreadOnly: true };
+const ageWords = (months: number) => (months === 12 ? '1 year' : months === 1 ? '1 month' : `${months} months`);
+
+/**
+ * Mail that looks safe to delete: promotions or mailing-list mail older than the age picked (and unread, unless that's
+ * turned off), never starred or marked important. Strict by default, since the worst case should be junk left in a
+ * topic label, not something you wanted landing in To Delete. The search finds the same mail across the whole mailbox.
+ */
+export function toDeleteRule(o: JunkOptions): Builtin & { words: string } {
+  return {
+    key: 'delete',
+    name: 'To Delete',
+    q: `(category:promotions OR unsubscribe)${o.unreadOnly ? ' is:unread' : ''} older_than:${o.months === 12 ? '1y' : `${o.months}m`} -is:starred -is:important`,
+    test: (m, now) =>
+      (!o.unreadOnly || m.unread) && (m.labelIds.includes('CATEGORY_PROMOTIONS') || m.hasUnsubscribe) && m.date > 0 && m.date < now - o.months * MONTH &&
+      !m.labelIds.includes('STARRED') && !m.labelIds.includes('IMPORTANT'),
+    words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mailing-list mail over ${ageWords(o.months)} old. Starred and important mail is never included.`,
+  };
+}
 
 // The q for "Mailing Lists" searches for the word, since Gmail can't search headers. The scan itself uses the header,
 // so the whole-mailbox count is a close estimate rather than exact.
@@ -80,13 +104,19 @@ export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: str
 }
 
 /**
+ * With `toDelete`, mail that looks safe to delete goes to its own To Delete suggestion first, and the other suggestions
+ * are made from the rest, so a sender's junk doesn't keep it in a topic label.
+ *
  * Every email lands in exactly one category, the most specific one that fits, so the counts add up to the sample.
  * Order: a busy group or sender, then a repeated subject pattern, then receipts, then mailing lists, then Gmail's tabs, then age.
  */
-export function propose(sample: MessageSummary[], now = Date.now(), groupMap: GroupOf = {}): Proposal {
+export function propose(sample: MessageSummary[], now = Date.now(), groupMap: GroupOf = {}, toDelete: JunkOptions | null = null): Proposal {
   const senderOf = (m: MessageSummary) => senderGroup(m, groupMap);
   const n = sample.length;
-  const sorted = [...sample].sort((a, b) => b.date - a.date);
+  const rule = toDelete && toDeleteRule(toDelete);
+  const junk = rule ? sample.filter((m) => rule.test(m, now)).sort((a, b) => b.date - a.date) : [];
+  const junkIds = new Set(junk.map((m) => m.id));
+  const sorted = sample.filter((m) => !junkIds.has(m.id)).sort((a, b) => b.date - a.date);
   const byId = new Map(sample.map((m) => [m.id, m]));
 
   // Which senders are busy enough for their own category, judged on the whole sample before anything is claimed.
@@ -119,6 +149,7 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   const builtin = order.map((key) => BUILTIN.find((b) => b.key === key)!);
 
   const claimed = new Map<string, { key: string; name: string; q: string; kind: Category['kind']; ids: string[] }>();
+  if (rule && junk.length) claimed.set('delete', { key: 'delete', name: rule.name, q: rule.q, kind: 'delete', ids: junk.map((m) => m.id) });
   const unmatched: string[] = [];
   for (const m of sorted) {
     const g = senderOf(m);
@@ -149,7 +180,8 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
     return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
   });
-  categories.sort((a, b) => b.count - a.count);
+  // To Delete leads, since it's the one to look at first; the rest go biggest first.
+  categories.sort((a, b) => (a.kind === 'delete' ? -1 : b.kind === 'delete' ? 1 : b.count - a.count));
   return { categories, sampleSize: n, unmatched: unmatched.length };
 }
 
@@ -179,6 +211,6 @@ export function pickSample<T>(ids: T[], size: number, random: () => number = Mat
   return a.slice(0, k);
 }
 
-/** Lower wins when an email fits several kept categories: your own category, then a sender, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
+/** Lower wins when an email fits several kept categories: your own category, then To Delete, then a sender, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
 export const rankOf = (key: string): number =>
-  key.startsWith('custom:') ? -1 : key.startsWith('from:') ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);
+  key.startsWith('custom:') ? -1 : key === 'delete' ? -0.5 : key.startsWith('from:') ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);

@@ -1,7 +1,7 @@
 // Browser side of labeling: finds the emails, makes the labels, and applies them a thousand at a time. Every write
 // goes through /api/label/apply, whose wrapper only ever adds or removes labels people made, never system ones.
 import type { OurFilter } from '@/lib/gmail';
-import { countOf, dropRun, pushRun, type Run } from './rules';
+import { countOf, dropRun, pushRun, type Run, type UndoEntry } from './rules';
 
 export const PARENT = 'Cleanser';
 export const TO_DELETE = `${PARENT}/To Delete`;
@@ -94,16 +94,32 @@ export async function change(ids: string[], add: string[], remove: string[], onP
   return true;
 }
 
-/** Puts one label on a list of emails and remembers it, so it can be undone. */
-export async function addLabel(what: string, labelName: string, ids: string[], onProgress?: (done: number) => void): Promise<Run> {
+/**
+ * Puts one of our labels on these emails and takes off the other labels of ours they had (`old`), so each keeps one.
+ * Saved as a run, so undo takes the new label off and puts the old ones back.
+ */
+export async function moveTo(what: string, labelName: string, ids: string[], old: UndoEntry[] = []): Promise<Run> {
   const map = await ensure([PARENT, labelName]);
-  await change(ids, [map[labelName]], [], onProgress);
-  const run = { at: Date.now(), what, entries: [{ labelId: map[labelName], name: labelName, ids }] };
+  const target = map[labelName];
+  const drop = old.filter((o) => o.labelId !== target && o.ids.length);
+  await change(ids, [target], drop.map((o) => o.labelId));
+  const run: Run = { at: Date.now(), what, entries: [{ labelId: target, name: labelName, ids, ...(drop.length ? { old: drop } : {}) }] };
   pushRun(run);
   return run;
 }
 
-export const markToDelete = (ids: string[]) => addLabel('Marked To Delete', TO_DELETE, ids);
+/** Which of our labels each of these emails has, To Delete included, found label by label, for `moveTo`. */
+export async function oursOn(ids: string[]): Promise<UndoEntry[]> {
+  const want = new Set(ids);
+  const out: UndoEntry[] = [];
+  for (const l of (await countedLabels()).filter((x) => isOurs(x.name) && x.count > 0)) {
+    const on = (await gather(`label:"${l.name}"`)).filter((id) => want.has(id));
+    if (on.length) out.push({ labelId: l.id, name: l.name, ids: on });
+  }
+  return out;
+}
+
+export const markToDelete = (ids: string[], old: UndoEntry[] = []) => moveTo('Marked To Delete', TO_DELETE, ids, old);
 
 const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emails'}`;
 

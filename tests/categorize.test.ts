@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pickSample, propose, rootDomain, senderGroup } from '../src/lib/categorize.ts';
+import { DEFAULT_JUNK, pickSample, propose, rankOf, rootDomain, senderGroup, toDeleteRule } from '../src/lib/categorize.ts';
 import type { MessageSummary } from '../src/lib/gmail.ts';
 
 const NOW = Date.UTC(2026, 11, 1);
@@ -92,4 +92,30 @@ test('a repeated subject pattern becomes its own category, after busy senders', 
   assert.equal(t?.name, 'Your Parcel Is On The Way');
   assert.equal(p.categories.find((c) => c.key === 'updates'), undefined); // the template claimed them first
   assert.equal(p.categories.reduce((s, c) => s + c.count, 0) + p.unmatched, p.sampleSize);
+});
+
+test('To Delete takes only old, unread promotions and lists, never starred or important mail', () => {
+  const old = NOW - 120 * 24 * 3600 * 1000; // 4 months
+  const junk = mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS'] });
+  const kept = [
+    mail({ date: old, unread: false, labelIds: ['CATEGORY_PROMOTIONS'] }), // opened
+    mail({ date: NOW - 1000, unread: true, labelIds: ['CATEGORY_PROMOTIONS'] }), // too new
+    mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS', 'STARRED'] }),
+    mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS', 'IMPORTANT'] }),
+    mail({ date: old, unread: true, labelIds: ['INBOX'] }), // not a promotion or a list
+  ];
+  const { categories } = propose([junk, ...kept], NOW, {}, DEFAULT_JUNK);
+  assert.equal(categories[0].kind, 'delete'); // listed first
+  assert.deepEqual(categories[0].ids, [junk.id]);
+  assert.ok(!categories.some((c) => c.kind !== 'delete' && c.ids.includes(junk.id))); // and in no topic label
+
+  // Without the option there's no To Delete suggestion; with read mail allowed, the opened promotion goes too.
+  assert.ok(!propose([junk, ...kept], NOW).categories.some((c) => c.kind === 'delete'));
+  assert.equal(propose([junk, ...kept], NOW, {}, { months: 3, unreadOnly: false }).categories[0].count, 2);
+});
+
+test('the To Delete search matches the options, and it wins over every suggestion but your own labels', () => {
+  assert.equal(toDeleteRule(DEFAULT_JUNK).q, '(category:promotions OR unsubscribe) is:unread older_than:3m -is:starred -is:important');
+  assert.equal(toDeleteRule({ months: 12, unreadOnly: false }).q, '(category:promotions OR unsubscribe) older_than:1y -is:starred -is:important');
+  assert.ok(rankOf('custom:a') < rankOf('delete') && rankOf('delete') < rankOf('from:shop.com'));
 });

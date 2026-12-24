@@ -323,7 +323,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
       if (j.filters) {
         setStatus('Making filters');
         for (const t of j.todo) {
-          if (!t.q) continue;
+          // To Delete waits for mail to get old, which brand-new mail never is, so it gets no filter.
+          if (!t.q || t.labelName === TO_DELETE) continue;
           try {
             made.push(await makeFilter(map[t.labelName], t.q));
           } catch (e) {

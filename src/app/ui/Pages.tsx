@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan a random sample of your mail. Bigger scans are more thorough but take longer. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions come from who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan a random sample of your mail. Bigger scans are more thorough but take longer. Check Only Unlabeled Mail to skip mail this app already labeled. Check Suggest To Delete to gather mail that looks safe to delete, like old unread promotions, into its own To Delete suggestion; you pick how old. Suggestions come from who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>
@@ -19,6 +19,10 @@ export function Help({ onClose }: { onClose: () => void }) {
         <li>
           <b>Apply Labels</b>
           <p>On the Apply tab, preview your picks, then apply them. A label goes on all matching mail, not just the sample. Each email keeps one label from this app: mail with an older one moves to the new one, unless you check Only Unlabeled Mail. Undo any apply from Recent Runs.</p>
+        </li>
+        <li>
+          <b>Label From the Mail Tab</b>
+          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included. It replaces the label it had from this app, and you can undo it.</p>
         </li>
         <li>
           <b>Label New Mail</b>
