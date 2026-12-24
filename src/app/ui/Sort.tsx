@@ -13,7 +13,7 @@ import { Info } from './Info';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { OFFLINE, SignedOut, errorOf, gather } from './labeling';
-import { minutesWords, scanMinutes } from './pace';
+import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadScan, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
@@ -218,6 +218,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const finished = new Set<number>();
     for (let i = 0; i < Math.ceil(from / BATCH); i++) finished.add(i);
     const seen = new Set(got.map((m) => m.id));
+    const began = Date.now();
+    const had = got.length; // only what this run read counts toward its speed
     let next = finished.size;
     let failed = false;
     // Each save writes everything read so far, so big scans save less often to keep a phone smooth: every 500 emails, or every 2,000 past 10,000.
@@ -262,6 +264,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       return;
     }
     if (!got.length) throw new Error('No mail was read. Try again.');
+    saveReadRate(got.length - had, Date.now() - began);
     clearScan();
     setSaved(null);
     live.current = null;
@@ -293,7 +296,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   // The sample is a slice of the mailbox, so scale its share up to a rough size for the whole thing.
   const estimate = (c: Category) => Math.max(c.count, Math.round(c.share * total));
   const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
-  const minutes = Math.max(1, Math.round(scanMinutes(progress.of - progress.done)));
+  const left = scanMinutes(progress.of - progress.done);
 
   return (
     <section>
@@ -304,7 +307,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <h2 className="serif">Reading Your Mail…</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
-                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${progress.of > 1500 ? ` · about ${minutes} min left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
+                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
               </p>
               {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
               {progress.of > 0 && (

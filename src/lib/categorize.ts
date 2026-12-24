@@ -145,7 +145,7 @@ export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
   return { categories, sampleSize: n, unmatched: unmatched.length };
 }
 
-/** `size` ids chosen at random, so the sample covers the whole mailbox and not only the newest mail. */
+/** `size` ids chosen at random, so the sample covers the mailbox (up to 20,000 emails) and not only the newest mail. */
 export function pickSample<T>(ids: T[], size: number, random: () => number = Math.random): T[] {
   const a = [...ids];
   const k = Math.min(size, a.length);

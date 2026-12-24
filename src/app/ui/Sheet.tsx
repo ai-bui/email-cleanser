@@ -34,6 +34,61 @@ if (typeof window !== 'undefined') {
 export function Sheet({ title, banner, onClose, onBack, actions, children }: { title?: React.ReactNode; banner?: React.ReactNode; onClose: () => void; onBack?: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
   const close = useRef(onClose);
   close.current = onClose;
+  const panel = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // Pulling the sheet down sends it away, from the top strip or from the body once it is scrolled to the top.
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    let startY = 0;
+    let startT = 0;
+    let pull = 0;
+    let live = false; // a pull is under way
+    let eligible = false;
+    const start = (e: TouchEvent) => {
+      startY = e.touches[0].clientY;
+      startT = Date.now();
+      pull = 0;
+      live = false;
+      // Inside the scrolling body, only a body at its very top can be pulled.
+      eligible = !scroller.current?.contains(e.target as Node) || scroller.current.scrollTop <= 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (!eligible) return;
+      const dy = e.touches[0].clientY - startY;
+      if (!live) {
+        if (dy < 8 || (scroller.current && scroller.current.scrollTop > 0)) return;
+        live = true;
+        el.style.transition = 'none';
+      }
+      pull = Math.max(0, dy);
+      if (e.cancelable) e.preventDefault(); // keeps the browser from scrolling or refreshing under the pull
+      el.style.transform = `translateY(${pull}px)`;
+    };
+    const end = () => {
+      if (!live) return;
+      live = false;
+      el.style.transition = 'transform 0.18s ease-out';
+      // A long pull or a quick flick sends it away; anything less springs back.
+      if (pull > 110 || (pull > 40 && pull / (Date.now() - startT) > 0.5)) {
+        el.style.transform = 'translateY(100%)';
+        setTimeout(() => close.current(), 150);
+      } else {
+        el.style.transform = '';
+      }
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+  }, []);
 
   useEffect(() => {
     const mine = () => close.current();
@@ -59,7 +114,7 @@ export function Sheet({ title, banner, onClose, onBack, actions, children }: { t
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
-      <div className={styles.panel} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : banner ? 'Account' : 'Dialog'} onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} className={styles.panel} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : banner ? 'Account' : 'Dialog'} onClick={(e) => e.stopPropagation()}>
         {banner ? (
           // A full-width strip across the top, with the close button inside it.
           <header className={styles.banner}>
@@ -79,7 +134,7 @@ export function Sheet({ title, banner, onClose, onBack, actions, children }: { t
             </header>
           </>
         )}
-        <div className={styles.body}>{children}</div>
+        <div ref={scroller} className={styles.body}>{children}</div>
       </div>
     </div>
   );

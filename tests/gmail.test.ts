@@ -155,3 +155,13 @@ test('no more than a handful of requests are in flight at once', async () => {
   await Promise.all(Array.from({ length: 30 }, () => gmailFetch('t', 'GET', '/profile', {}, slow)));
   assert.ok(peak <= 6, `peak was ${peak}`);
 });
+
+test('listing ids follows every page up to the limit and says when there was more', async () => {
+  const { listIds } = await import('../src/lib/gmail.ts');
+  let calls = 0;
+  const fake = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ messages: [{ id: `m${calls}` }], nextPageToken: `p${calls}` }));
+  }) as unknown as typeof fetch;
+  assert.deepEqual(await listIds('t', 3, fake), { ids: ['m1', 'm2', 'm3'], more: true });
+});

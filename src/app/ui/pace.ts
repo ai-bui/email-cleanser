@@ -1,9 +1,30 @@
 // How long Gmail's speed limit makes big jobs take. These are rough, so the screens say "about".
-const READ_PER_MIN = 2700; // emails read per minute while scanning
+// Reading speed is measured: each finished scan saves how fast it really went, and the next estimate uses that.
+const READ_PER_MIN = 1500; // emails read per minute until a scan has been timed
 const LABEL_PER_MIN = 15000; // emails labeled per minute; a call changes up to 1,000 at once
+const RATE = 'cleanser.readRate';
+
+const savedRate = (): number => {
+  try {
+    const r = Number(localStorage.getItem(RATE));
+    return r > 200 && r < 20000 ? r : READ_PER_MIN;
+  } catch {
+    return READ_PER_MIN;
+  }
+};
+
+/** Remembers how fast a scan really read, once it read enough emails to say. Blends with the last number so one slow run doesn't swing it. */
+export function saveReadRate(emails: number, ms: number) {
+  if (emails < 200 || ms < 5000) return;
+  const now = emails / (ms / 60000);
+  try {
+    const old = Number(localStorage.getItem(RATE));
+    localStorage.setItem(RATE, String(Math.round(old > 0 ? (old + now) / 2 : now)));
+  } catch { /* storage is full or off, so estimates stay on the default */ }
+}
 
 /** Minutes to read or label this many emails, as a fraction. */
-export const scanMinutes = (emails: number) => emails / READ_PER_MIN;
+export const scanMinutes = (emails: number) => emails / savedRate();
 export const applyMinutes = (emails: number) => emails / LABEL_PER_MIN;
 
 /** Only ask "are you sure you want to wait" when the job runs past this many minutes. */
