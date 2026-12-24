@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { CategoriesIcon, InfoIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { ArrowIcon, CheckIcon, InfoIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
 import { Label } from './Label';
+import { About, Help } from './Pages';
 import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { loadRules, type Run } from './rules';
 import { Sheet } from './Sheet';
 import { Sort } from './Sort';
+import { Steps } from './Steps';
 import styles from './App.module.css';
 
 type Msg = { id: string; fromName: string; fromAddress: string; subject: string; snippet: string; date: number; unread: boolean; labelIds: string[] };
@@ -34,8 +36,8 @@ const QUICK: { name: string; q: string }[] = [
 // Each tab's button in the bar takes a tint from its sky.
 const TABS: { id: Tab; name: string; mood: MoodName; tint: string; tone: string; icon: React.ReactNode }[] = [
   { id: 'mail', name: 'Mail', mood: 'day', tint: '#d6e9f6', tone: '#1c5f9e', icon: <MailIcon /> },
-  { id: 'sort', name: 'Groups', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <CategoriesIcon /> },
-  { id: 'label', name: 'Label', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <TagIcon /> },
+  { id: 'sort', name: 'Labels', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <TagIcon /> },
+  { id: 'label', name: 'Apply', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <CheckIcon size={24} /> },
 ];
 
 /** Which heading an email sits under, so a long list reads in chunks. */
@@ -65,7 +67,8 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; run?: Run } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [menu, setMenu] = useState(false);
-  const [hint, setHint] = useState<'gmail' | 'ours' | null>(null); // which key's explanation is open
+  const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
+  const [hint, setHint] = useState<{ id: 'gmail' | 'ours'; x: number } | null>(null); // which key's explanation is open, and where its arrow points
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
 
@@ -73,6 +76,14 @@ export function App() {
     fetch('/api/me').then((r) => r.json()).then((j) => setMe(j.email));
     setKept(loadRules().length);
   }, []);
+
+  // Tapping anywhere else closes an open explanation.
+  useEffect(() => {
+    if (!hint) return;
+    const close = (e: PointerEvent) => { if (!(e.target as Element).closest('[data-info]')) setHint(null); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [hint]);
 
   useSkyBar(me ? TABS.find((t) => t.id === tab)!.mood : 'day');
 
@@ -169,16 +180,16 @@ export function App() {
         <div className={styles.loginScene}><Scene seed="welcome" mood="day" height={146} depth={0.5} /></div>
         <div className={styles.loginHead}>
           <div className={styles.brandRow}><Logo size={44} /><h1 className="serif">Email Cleanser</h1></div>
-          <p>Sort Gmail into tidy labels.</p>
+          <p>Sort your email into tidy labels.</p>
         </div>
         <div className={styles.loginBody}>
+          <Steps />
           <ul className={styles.promises}>
-            <li><TagIcon /><span><b>Sorted With Labels</b><small>Groups mail by sender and kind.</small></span></li>
             <li><ShieldIcon /><span><b>Never Deletes</b><small>Junk gets a To Delete label instead.</small></span></li>
             <li><UndoIcon /><span><b>Undo Any Run</b><small>Your last three runs, one tap each.</small></span></li>
           </ul>
           {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
-          <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign In With Google</a>
+          <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign in with Google</a>
         </div>
       </main>
     );
@@ -210,10 +221,10 @@ export function App() {
   const current = TABS.find((t) => t.id === tab)!;
   // The small (i) beside a key's heading opens a one-line explanation under it.
   const info = (id: 'gmail' | 'ours', text: string) => (
-    <>
-      <button className={styles.info} aria-label="What is this?" aria-expanded={hint === id} onClick={() => setHint(hint === id ? null : id)}><InfoIcon /></button>
-      {hint === id && <p className={styles.hint} role="note">{text}</p>}
-    </>
+    <span className={styles.infoWrap} data-info>
+      <button className={styles.info} aria-label="What is this?" aria-expanded={hint?.id === id} onClick={(e) => setHint(hint?.id === id ? null : { id, x: e.currentTarget.offsetLeft + 8 })}><InfoIcon /></button>
+      {hint?.id === id && <span className={styles.hint} style={{ '--arrow': `${hint.x}px` } as React.CSSProperties} role="note">{text}</span>}
+    </span>
   );
 
   return (
@@ -237,7 +248,7 @@ export function App() {
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
         </form>
 
-        <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><span className={styles.keyGmail}><MailIcon /></span>Gmail Defaults{info('gmail', 'Gmail\u2019s own tabs and filters, like Promotions and Unread. Gmail sorts these for you.')}</h3>
+        <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Gmail Defaults{info('gmail', 'Gmail\u2019s built-in tabs and filters.')}</h3>
         <div className={styles.chips}>
           {QUICK.map((c) => (
             <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => search(c.q)}>{c.name}</button>
@@ -246,7 +257,7 @@ export function App() {
 
         {sorted.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><Logo size={16} bare />Email Cleanser Labels{info('ours', 'Labels this app added to your mail. Each one comes from a group you kept.')}</h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Email Cleanser Labels{info('ours', 'Labels this app added to your mail.')}</h3>
             <div className={styles.piles}>
               <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
                 <Blaze name="Review" size={12} />
@@ -264,7 +275,7 @@ export function App() {
 
         {userLabels.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><TagIcon />Your Labels</h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Your Labels</h3>
             <div className={styles.chips}>
               {userLabels.map((l) => (
                 <button key={l.id} className={chip(labelId === l.id)} onClick={() => pick(l.id)}>{l.name}</button>
@@ -310,7 +321,7 @@ export function App() {
           <button key={t.id} className={tab === t.id ? styles.navOn : ''} style={{ '--tint': t.tint, '--tone': t.tone } as React.CSSProperties} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
             <span className={styles.navIcon}>
               {t.icon}
-              {t.id === 'label' && kept > 0 && <i className={styles.badge} aria-label={`${kept} kept`}>{kept}</i>}
+              {t.id === 'label' && kept > 0 && <i className={styles.badge} aria-label={`${kept} picked`}>{kept}</i>}
             </span>
             <span>{t.name}</span>
           </button>
@@ -327,6 +338,11 @@ export function App() {
 
       {menu && (
         <Sheet banner={<><Logo size={26} /><b className="serif">Email Cleanser</b></>} onClose={() => setMenu(false)}>
+          <ul className={styles.menu}>
+            {([['help', 'How It Works'], ['about', 'About']] as const).map(([id, name]) => (
+              <li key={id}><button onClick={() => { setMenu(false); setPage(id); }}>{name}<ArrowIcon /></button></li>
+            ))}
+          </ul>
           <div className={styles.account}>
             <Avatar name={me} size={52} />
             <span><small className="eyebrow">Signed In As</small><b>{me}</b></span>
@@ -334,6 +350,9 @@ export function App() {
           <button className="btn btnWide" onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => { setMenu(false); setMe(null); })}>Sign Out</button>
         </Sheet>
       )}
+
+      {page === 'help' && <Help onClose={() => setPage(null)} />}
+      {page === 'about' && <About onClose={() => setPage(null)} />}
 
       {toast && (
         <div className={styles.toast} role="status">

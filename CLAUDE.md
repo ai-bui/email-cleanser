@@ -12,9 +12,9 @@ don't want gets a "To Delete" label and you delete it yourself in Gmail.
 - `src/lib/google.ts` sign-in; `src/server/` session cookie (iron-session) and API helpers; `src/app/api/` routes;
   `src/app/ui/` the client app.
 - Look: a spruce forest. Fraunces for headings and big numbers (`.serif`), Instrument Sans for the rest; colors in
-  `globals.css`. `art.tsx` draws the forest (`Scene`: noon on Mail, sunset on Groups and sign-in, night with an
+  `globals.css`. `art.tsx` draws the forest (`Scene`: noon on Mail, sunset on Labels and sign-in, night with an
   aurora on Label) and the trail `Blaze` that marks a category, colored by its name so it matches on every tab.
-  Tabs run Mail, Groups, Label. A "group" is an app-found set of emails that becomes a Gmail label; "category" means only Gmail's own tabs (Promotions, Updates, and so on). Keep on-screen copy short.
+  Tabs run Mail, Labels (scan and pick), Apply (preview, apply, undo). Say "label" for what the app suggests and applies; "category" means only Gmail's own tabs (Promotions, Updates, and so on). Keep on-screen copy short.
 
 ## Plan
 1. Sign-in, safe wrapper, inbox list with filters (done).

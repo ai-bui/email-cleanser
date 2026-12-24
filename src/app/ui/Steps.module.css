@@ -1,0 +1,12 @@
+/* Three numbered columns joined by a dotted path; each holds one card, and the card rows line up across all three. */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 14px; position: relative; }
+.steps::before { content: ''; position: absolute; top: 14px; left: 16.6%; right: 16.6%; border-top: 1.5px dashed var(--lichen-strong); }
+.col { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 8px; text-align: center; }
+.col b { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+.num { align-self: center; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--spruce); color: #f6f4ec; font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 14px; box-shadow: 0 0 0 4px var(--paper); }
+/* Three rows of one height in every card, so a row reads straight across; the tall one covers two. */
+.box { display: grid; grid-template-rows: repeat(3, 34px); border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); overflow: hidden; }
+.row { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.row + .row { border-top: 1px solid var(--line); }
+.tall { grid-row: span 2; }
+.row svg { width: 13px; height: 13px; flex: none; color: var(--needle); }

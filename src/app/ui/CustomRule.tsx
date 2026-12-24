@@ -40,7 +40,7 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
   const save = () => onSave({ id: initial?.id ?? Math.random().toString(36).slice(2, 8), name: clean, mode, conds: conds.filter((c) => c.value.trim()) });
 
   return (
-    <Sheet title={initial && initial.name ? 'Edit Group' : 'New Group'} onClose={onClose} actions={<button className="btn btnPrimary btnSmall" disabled={!clean || !q} onClick={save}>Save</button>}>
+    <Sheet title={initial && initial.name ? 'Edit Label' : 'New Label'} onClose={onClose}>
       <label className={`eyebrow ${styles.label}`} htmlFor="rule-name">Name</label>
       <input id="rule-name" className="field" value={name} maxLength={40} placeholder="Bank Statements" onChange={(e) => setName(e.target.value)} />
 
@@ -61,8 +61,6 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
         ))}
       </ul>
       {conds.length < MAX_CONDS && <button className="btn btnGhost btnSmall" onClick={() => change(() => setConds((cs) => [...cs, { field: 'subject', value: '' }]))}>+ Add Condition</button>}
-
-      <button className={`btn btnSoft btnWide ${styles.preview}`} disabled={!q || busy} onClick={preview}>{busy ? 'Looking…' : 'Preview'}</button>
       {error && <p className="error">{error}</p>}
       {peek && (
         <div className={styles.peek}>
@@ -74,6 +72,11 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
           </ul>
         </div>
       )}
+
+      <div className={styles.foot}>
+        <button className="btn btnSoft btnSmall" disabled={!q || busy} onClick={preview}>{busy ? 'Looking…' : 'Preview'}</button>
+        <button className="btn btnPrimary btnSmall" disabled={!clean || !q} onClick={save}>Save</button>
+      </div>
     </Sheet>
   );
 }

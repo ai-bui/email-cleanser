@@ -20,9 +20,6 @@ const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,
 
 type Open = { kind: 'cat'; key: string } | { kind: 'custom'; id: string };
 
-// The first-time trail through the app, shown until a scan has run.
-const STEPS = ['Scan', 'Keep', 'Label'];
-
 export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
@@ -176,14 +173,6 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
 
   return (
     <section>
-      {!result && phase === 'idle' && (
-        <ol className={styles.steps}>
-          {STEPS.map((name, i) => (
-            <li key={name}><span className={styles.stepNum}>{i + 1}</span><b>{name}</b></li>
-          ))}
-        </ol>
-      )}
-
       {phase !== 'done' && (
         <div className={`card ${styles.hero}`}>
           {phase === 'scanning' ? (
@@ -198,7 +187,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
           ) : (
             <>
               <div>
-                <h2 className="serif">Find Your Groups</h2>
+                <h2 className="serif">Find Your Labels</h2>
                 <p className={styles.lede}>Nothing changes in Gmail.</p>
               </div>
               <div>
@@ -215,7 +204,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
       {error && <p className="error">{error}</p>}
 
       <div className={styles.head}>
-        <h3 className="eyebrow">Your Groups</h3>
+        <h3 className="eyebrow">Custom Labels</h3>
       </div>
       {customs.length > 0 && (
         <ul className={`card ${styles.list}`}>
@@ -231,7 +220,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
         </ul>
       )}
       <div className={styles.tools}>
-        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Group</button>
+        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Label</button>
         <button className="btn" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
       </div>
 
@@ -284,8 +273,8 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
         <>
           <div className={styles.spacer} />
           <div className={styles.next}>
-            <b>{rules.length} Kept</b>
-            <button className="btn btnPrimary btnSmall" onClick={onGoLabel}>Label Them <ArrowIcon /></button>
+            <b>{rules.length} Picked</b>
+            <button className="btn btnPrimary btnSmall" onClick={onGoLabel}>Apply Them <ArrowIcon /></button>
           </div>
         </>
       )}
@@ -319,7 +308,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
             <button className="btn btnPrimary" onClick={() => { const d = custom; close(); setForm(d); }}><PencilIcon /> Edit</button>
             <button className="btn" onClick={() => { const q = buildQuery(custom); close(); onSearch(q); }}>Search All</button>
           </div>
-          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Group</button>
+          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Label</button>
         </Sheet>
       )}
 

@@ -82,7 +82,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
         done += t.ids.length;
         entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids });
       }
-      pushRun({ at: Date.now(), what: 'Label Now', entries });
+      pushRun({ at: Date.now(), what: 'Apply Labels', entries });
       setRuns(loadRuns());
       setNote(`${n(total)} labeled`);
       setPlan(null);
@@ -117,9 +117,9 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
   if (!rules.length && phase === 'idle') {
     return (
       <section className={styles.empty}>
-        <h2 className="serif">Nothing Kept Yet</h2>
-        <p>Keep a group first.</p>
-        <button className="btn btnPrimary" onClick={onGoSort}>Go To Groups</button>
+        <h2 className="serif">Nothing Picked Yet</h2>
+        <p>Pick a label first.</p>
+        <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
         {note && <p className={styles.note}><CheckIcon /> {note}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
       </section>
@@ -130,7 +130,7 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     <section>
       {!plan && !busy && (
         <div className={`card ${styles.card}`}>
-          <h2 className="serif">Label Now</h2>
+          <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
           <label className={styles.check}>
             <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />

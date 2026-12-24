@@ -73,7 +73,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   transition: transform 0.08s, background 0.15s;
 }
 .chip:active { transform: scale(0.96); }
-.chipOn { background: var(--spruce); border-color: var(--spruce); color: #f6f4ec; }
+/* Selected is a soft tint with a green edge, so the solid dark green stays for the one main button on a screen. */
+.chipOn { background: color-mix(in srgb, var(--lichen) 70%, var(--card)); border-color: var(--spruce); color: var(--spruce); box-shadow: inset 0 0 0 1px var(--spruce); }
 
 .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
 
