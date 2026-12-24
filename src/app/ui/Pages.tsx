@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan a sample of your emails. Bigger scans are more thorough but take longer. A sample is picked at random from all your mail, so each scan is a fresh look. It suggests labels based on who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan a sample of your emails. Bigger scans are more thorough but take longer. A sample is picked at random, so each scan is a fresh look. Check Only Unlabeled Mail to skip what youA sample is picked at random from all your mail, so each scan is a fresh look.rsquo;ve already labeled. It suggests labels based on who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>

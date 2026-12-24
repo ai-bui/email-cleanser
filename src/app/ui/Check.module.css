@@ -1,0 +1,7 @@
+.check { position: relative; display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--paper); cursor: pointer; text-align: left; }
+.check input { position: absolute; opacity: 0; pointer-events: none; }
+.box { flex: none; width: 24px; height: 24px; border: 1.5px solid var(--line-strong); border-radius: 7px; background: var(--card); display: grid; place-items: center; color: transparent; transition: background 0.15s; }
+.check input:checked + .box { background: var(--spruce); border-color: var(--spruce); color: #f6f4ec; }
+.check input:focus-visible + .box { outline: 2px solid var(--needle); outline-offset: 2px; }
+.check b { display: block; font-weight: 600; font-size: 14.5px; }
+.check small { display: block; color: var(--muted); font-size: 12.5px; }

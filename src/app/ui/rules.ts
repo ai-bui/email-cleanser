@@ -71,3 +71,12 @@ export const countOf = (run: Run) => run.entries.reduce((n, e) => n + e.ids.leng
 const CUSTOM = 'cleanser.custom';
 export const loadCustom = () => read<CustomDef>(CUSTOM);
 export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(CUSTOM, JSON.stringify(defs));
+
+// Yes-or-no choices that stick between visits, such as scanning only unlabeled mail.
+export const SCAN_UNLABELED = 'cleanser.scanUnlabeled';
+export const APPLY_UNLABELED = 'cleanser.applyUnlabeled';
+export const loadFlag = (key: string, fallback: boolean) => {
+  const v = localStorage.getItem(key);
+  return v === null ? fallback : v === '1';
+};
+export const saveFlag = (key: string, on: boolean) => localStorage.setItem(key, on ? '1' : '0');

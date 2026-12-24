@@ -8,6 +8,8 @@
 
 /* The kept categories, and later the plan, as rows with their blaze. */
 .rows { margin: 4px 0 16px; }
+/* The Only Unlabeled Mail box sits between the picks and Preview Labels. */
+.card > label { margin-bottom: 14px; }
 .rows li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rows li:last-child { border-bottom: 0; }
 .rows span { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

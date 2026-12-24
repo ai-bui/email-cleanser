@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { rankOf } from '@/lib/categorize';
 import { Blaze } from './art';
 import { ChevronIcon } from './icons';
+import { Check } from './Check';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
 import { PARENT, SignedOut, TO_DELETE, change, countedLabels, ensure, gather, isOurs, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
-import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
+import { APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
 // `old` is the labels an earlier run put on some of these emails, which come off as this one goes on.
@@ -42,6 +43,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
   const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
   const [yours, setYours] = useState<OnMailLabel[]>([]);
+  const [onlyNew, setOnlyNew] = useState(false); // the checkbox: leave mail that already has one of our labels alone
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
@@ -61,6 +63,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     setRules(loadRules());
     setRuns(loadRuns());
     setJob(loadJob());
+    setOnlyNew(loadFlag(APPLY_UNLABELED, false));
     refreshLabels();
   }, [active, rev]);
 
@@ -111,10 +114,11 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     try {
       // Each email keeps one label from this app, the newest. So mail an earlier run labeled moves to the new label, and
       // undoing this run puts its old one back. To Delete is a choice you made by hand, so that mail is left alone.
+      // With the box checked, mail with any of our labels is left out instead, and nothing moves.
       const ours = (await countedLabels()).filter((l) => isOurs(l.name));
-      const base = without(ours.filter((l) => l.name === TO_DELETE).map((l) => l.name));
+      const base = without(ours.filter((l) => onlyNew || l.name === TO_DELETE).map((l) => l.name));
       const had = new Map<string, { id: string; name: string }[]>();
-      for (const l of ours.filter((l) => l.name !== TO_DELETE && l.count > 0)) {
+      for (const l of onlyNew ? [] : ours.filter((l) => l.name !== TO_DELETE && l.count > 0)) {
         setStatus(`Checking ${shortName(l.name)}`);
         for (const id of await gather(`label:"${l.name}"`)) had.set(id, [...(had.get(id) ?? []), { id: l.id, name: l.name }]);
       }
@@ -313,7 +317,12 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
-          <p className={styles.small}>Mail with an older label from this app moves to the new one.</p>
+          <Check
+            checked={onlyNew}
+            onChange={(on) => { setOnlyNew(on); saveFlag(APPLY_UNLABELED, on); }}
+            title="Only Unlabeled Mail"
+            note={onlyNew ? 'Leaves mail with a label from this app as it is' : 'Mail with an older label from this app moves to the new one'}
+          />
           <button className="btn btnPrimary btnWide" onClick={preview}>Preview Labels</button>
         </div>
       )}

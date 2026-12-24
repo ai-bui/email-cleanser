@@ -13,12 +13,13 @@ import { FoldButton } from './FoldButton';
 import { Info } from './Info';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
-import { OFFLINE, SignedOut, errorOf, gather } from './labeling';
+import { Check } from './Check';
+import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadResult, loadScan, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
-import { loadCustom, loadNames, loadRules, saveCustom, saveNames, saveRules, type SavedRule } from './rules';
+import { SCAN_UNLABELED, loadCustom, loadFlag, loadNames, loadRules, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
@@ -33,6 +34,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [progress, setProgress] = useState({ done: 0, of: 0 });
   const [sample, setSample] = useState<MessageSummary[]>([]);
   const [total, setTotal] = useState(0);
+  const [onlyNew, setOnlyNew] = useState(true); // the checkbox: sample only mail this app hasn't labeled
+  const [scope, setScope] = useState(false); // whether the suggestions on screen came from unlabeled mail only
   const [result, setResult] = useState<Proposal | null>(null);
   const [error, setError] = useState('');
   const [rules, setRules] = useState<SavedRule[]>([]);
@@ -59,6 +62,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setRules(loadRules());
     setNames(loadNames());
     setCustoms(loadCustom());
+    setOnlyNew(loadFlag(SCAN_UNLABELED, true));
     // The last finished scan's suggestions come back; a cut-off scan, if there is one, shows above them.
     Promise.all([loadScan(), showLast()]).then(([s, had]) => {
       if (s && s.next < s.ids.length) setSaved(s);
@@ -161,6 +165,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       if (!r) return false;
       setSample(r.got);
       setTotal(r.total);
+      setScope(!!r.unlabeled);
       setResult(propose(r.got, undefined, r.groups ? groupOf(r.groups) : {}));
       setGrouping(r.groups ? 'done' : 'idle');
       return true;
@@ -168,7 +173,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
 
   // After a scan, Claude gathers its company senders into broad groups (only their domains and names are sent). If it
   // fails or has nothing to group, the suggestions stay sender by sender, so a scan never breaks because of it.
-  const group = async (got: MessageSummary[], total: number) => {
+  const group = async (got: MessageSummary[], total: number, unlabeled: boolean) => {
     const senders = sendersOf(got);
     if (!senders.length) return;
     const id = ++groupRun.current;
@@ -180,7 +185,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     if (!groups?.length) return setGrouping('failed');
     setResult(propose(got, undefined, groupOf(groups)));
     setGrouping('done');
-    saveResult({ total, got, groups });
+    saveResult({ total, got, groups, unlabeled });
   };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
@@ -211,8 +216,13 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     try {
       // Every scan first lists the mailbox (ids only, 500 at a time, up to 20,000), so a sample can be drawn from all of
       // it. Listing happens here rather than on the server, so the count climbs on screen instead of sitting at zero.
-      const all = await gather('', (found) => setProgress({ done: found, of: 0 }));
+      // With the box checked, mail that already has one of this app's labels is left out, so the scan finds what's left.
+      const unlabeled = onlyNew;
+      const q = unlabeled ? without((await countedLabels()).filter((l) => isOurs(l.name)).map((l) => l.name)) : '';
+      const all = await gather(q, (found) => setProgress({ done: found, of: 0 }));
+      if (!all.length) throw new Error(unlabeled ? 'All your mail already has a label from this app.' : 'No mail was found.');
       setTotal(all.length);
+      setScope(unlabeled);
       let ids = all;
       if (size === 0) {
         // Reading everything is the one scan whose length isn't known up front, so it always asks, with the real count.
@@ -224,7 +234,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       } else {
         ids = pickSample(all, size);
       }
-      await read(ids, [], 0, all.length, size);
+      await read(ids, [], 0, all.length, size, unlabeled);
     } catch (e) {
       failScan(e);
     }
@@ -240,7 +250,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
 
   // Reads the emails two batches at a time, from where `from` says. Progress is kept in the browser's database every so
   // often, when paused, and when something goes wrong, so a cut-off scan can carry on.
-  const read = async (ids: string[], got: MessageSummary[], from: number, all: number, sz: number) => {
+  const read = async (ids: string[], got: MessageSummary[], from: number, all: number, sz: number, unlabeled: boolean) => {
     const batches: string[][] = [];
     for (let i = 0; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
     const finished = new Set<number>();
@@ -256,7 +266,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const state = () => {
       let safe = 0;
       while (finished.has(safe)) safe++;
-      return { size: sz, total: all, ids, next: Math.min(safe * BATCH, ids.length), got };
+      return { size: sz, total: all, ids, next: Math.min(safe * BATCH, ids.length), got, unlabeled };
     };
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
@@ -294,14 +304,14 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     }
     if (!got.length) throw new Error('No mail was read. Try again.');
     saveReadRate(got.length - had, Date.now() - began);
-    saveResult({ total: all, got });
+    saveResult({ total: all, got, unlabeled });
     clearScan();
     setSaved(null);
     live.current = null;
     setSample(got);
     setResult(propose(got));
     setPhase('done');
-    group(got, all);
+    group(got, all, unlabeled);
   };
 
   const resume = () => {
@@ -316,9 +326,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setResult(null);
     setSize(s.size);
     setTotal(s.total);
+    setScope(!!s.unlabeled);
     stop.current = false;
     pause.current = false;
-    read(s.ids, [...s.got], s.next, s.total, s.size).catch(failScan);
+    read(s.ids, [...s.got], s.next, s.total, s.size, !!s.unlabeled).catch(failScan);
   };
 
   const startOver = () => {
@@ -384,6 +395,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                   {SIZES.map(([label, s]) => <button key={s} className={`chip ${size === s ? 'chipOn' : ''}`} onClick={() => setSize(s)}>{label}</button>)}
                 </div>
               </div>
+              <Check
+                checked={onlyNew}
+                onChange={(on) => { setOnlyNew(on); saveFlag(SCAN_UNLABELED, on); }}
+                title="Only Unlabeled Mail"
+                note={onlyNew ? 'Skips mail that already has a label from this app' : 'Samples from all your mail'}
+              />
               <p className={styles.lede}>{size ? `Takes ${minutesWords(scanMinutes(size))}.` : 'Takes a few minutes. You\'ll see the exact time first.'}</p>
               <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
             </>
@@ -430,7 +447,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       {result && !thinking && (
         <>
           <div className={styles.head}>
-            <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}</span></h3>
+            <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}{scope ? ' unlabeled' : ''}</span></h3>
             <span className={styles.bulk}>
               {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
               {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
