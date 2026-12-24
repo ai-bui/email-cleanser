@@ -4,19 +4,26 @@ import { useEffect, useRef } from 'react';
 import { BackIcon, CloseIcon } from './icons';
 import styles from './Sheet.module.css';
 
-// Sheets can stack (an email opened from a label's list, a confirm over a drawer). The page stays locked until the
-// last one closes, and Escape closes only the top one.
-const stack: (() => void)[] = [];
+// Sheets can stack (an email opened from a label's list, a picker over an email). The page stays locked until the
+// last one closes, and Escape or Back closes only the top one.
+type Entry = { close: () => void; step: boolean; popped: boolean };
+const stack: Entry[] = [];
 
-// The phone's Back gesture should close the top sheet, not leave the app. While any sheet is open, one extra history
-// entry sits on top; Back uses it up and closes a sheet, and closing the last sheet any other way takes it back off.
-let held = false; // our entry is on top of the history
+// The phone's Back gesture should close the top sheet, not leave the app, so each sheet adds one history step as it
+// opens. Back uses that step up and closes the sheet; closing a sheet any other way takes its step back off.
+//
+// A step is only ever added right after a tap (a sheet opening). Chrome skips Back over history a page adds on its own
+// without a tap, which once made Back leave the app; so a sheet opened with no tap behind it gets no step.
 let skip = 0; // Back calls we made ourselves, whose popstate should be ignored
+let owed = 0; // steps of sheets closed by a tap, still to be taken off
 
-const hold = () => {
-  if (held || !stack.length) return;
-  history.pushState({ sheet: true }, '');
-  held = true;
+// Takes the owed steps off in one go, after the commit that closed them, so a sheet replacing another lands right.
+const settle = () => {
+  if (!owed) return;
+  const n = owed;
+  owed = 0;
+  skip++;
+  history.go(-n);
 };
 
 /** Back presses a sheet used up, so other history listeners (the tabs) leave them alone. */
@@ -30,14 +37,19 @@ if (typeof window !== 'undefined') {
       sheetPops.add(e);
       return;
     }
-    if (!held) return;
+    const top = stack.at(-1);
+    if (!top) return;
     sheetPops.add(e);
-    held = false;
-    stack.at(-1)?.();
-    // A sheet underneath is still open, so put the entry back for the next Back.
-    setTimeout(hold, 0);
+    // That Back used up the highest step still there: normally the top sheet's own, or the next one down's when the top
+    // sheet never had one.
+    const owner = [...stack].reverse().find((x) => x.step && !x.popped);
+    if (owner) owner.popped = true;
+    top.close();
   });
 }
+
+/** Whether the person just tapped, so a history step added now won't be skipped by Back. Unknown counts as yes. */
+const tapped = () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true;
 
 /** A panel that slides up from the bottom. Tapping outside it, the close button, or Escape dismisses it. */
 export function Sheet({ title, banner, onClose, onBack, actions, children }: { title?: React.ReactNode; banner?: React.ReactNode; onClose: () => void; onBack?: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
@@ -104,24 +116,21 @@ export function Sheet({ title, banner, onClose, onBack, actions, children }: { t
   }, []);
 
   useEffect(() => {
-    const mine = () => (back.current ?? close.current)();
+    const mine: Entry = { close: () => (back.current ?? close.current)(), step: tapped(), popped: false };
     stack.push(mine);
-    hold();
+    if (mine.step) history.pushState({ sheet: true }, '');
     document.body.style.overflow = 'hidden';
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && stack.at(-1) === mine) mine(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && stack.at(-1) === mine) mine.close(); };
     document.addEventListener('keydown', esc);
     return () => {
       document.removeEventListener('keydown', esc);
       stack.splice(stack.indexOf(mine), 1);
       if (!stack.length) document.body.style.overflow = '';
-      // Waits a moment because one sheet often replaces another (the account drawer opening How It Works); the entry
-      // only comes off once nothing has taken its place.
-      setTimeout(() => {
-        if (stack.length || !held) return;
-        held = false;
-        skip++;
-        history.back();
-      }, 0);
+      // Closed by a tap (or along with another sheet), so its step is still there: take it off.
+      if (mine.step && !mine.popped) {
+        owed++;
+        setTimeout(settle, 0);
+      }
     };
   }, []);
 
