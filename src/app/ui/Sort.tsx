@@ -8,7 +8,7 @@ import type { MessageSummary } from '@/lib/gmail';
 import { Avatar, Blaze } from './art';
 import { CustomRule } from './CustomRule';
 import { when } from './format';
-import { ArrowIcon, BackIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
+import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { SignedOut, gather } from './labeling';
 import { Packs } from './Packs';
 import { loadCustom, loadNames, loadRules, saveCustom, saveNames, saveRules, type SavedRule } from './rules';
@@ -30,15 +30,14 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
   const [status, setStatus] = useState('');
   const [sample, setSample] = useState<MessageSummary[]>([]);
   const [total, setTotal] = useState(0);
-  const [partial, setPartial] = useState(false);
   const [result, setResult] = useState<Proposal | null>(null);
   const [error, setError] = useState('');
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [customs, setCustoms] = useState<CustomDef[]>([]);
   const [open, setOpen] = useState<Open | null>(null);
-  const [emails, setEmails] = useState(false); // inside the category sheet, showing its sampled emails
-  const [draft, setDraft] = useState<string | null>(null); // the name being typed while renaming
+  const [draft, setDraft] = useState<{ key: string; value: string } | null>(null); // the name being typed while renaming
+  const [expanded, setExpanded] = useState<string[]>([]); // suggested rows that are opened up
   const [form, setForm] = useState<CustomDef | 'new' | null>(null);
   const [packs, setPacks] = useState(false);
   const stop = useRef(false);
@@ -56,7 +55,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
   // Your own name for a category wins over the suggested one, and it becomes the Gmail label's name.
   const nameOf = (c: Category) => names[c.key] ?? c.name;
   const keptKey = (key: string) => rules.some((r) => r.key === key);
-  const close = () => { setOpen(null); setEmails(false); setDraft(null); };
+  const close = () => { setOpen(null); setDraft(null); };
 
   const rename = (c: Category, raw: string) => {
     const name = raw.replace(/\//g, '-').trim().slice(0, 40);
@@ -72,6 +71,18 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
     }
     setDraft(null);
   };
+
+  const cats = result?.categories ?? [];
+  const allKept = cats.length > 0 && cats.every((c) => keptKey(c.key));
+  // Select All keeps every suggestion; Deselect All drops only the suggestions, never a category you wrote.
+  const setAll = (on: boolean) => {
+    const next = on
+      ? [...rules, ...cats.filter((c) => !keptKey(c.key)).map((c) => ({ key: c.key, name: nameOf(c), q: c.q }))]
+      : rules.filter((r) => !cats.some((c) => c.key === r.key));
+    setRules(next);
+    saveRules(next);
+  };
+  const flip = (key: string) => setExpanded((e) => (e.includes(key) ? e.filter((k) => k !== key) : [...e, key]));
 
   const toggle = (c: Category) => {
     const next = keptKey(c.key) ? rules.filter((r) => r.key !== c.key) : [...rules, { key: c.key, name: nameOf(c), q: c.q }];
@@ -126,15 +137,13 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
         setStatus('Listing your mail');
         ids = await gather('', (found) => setProgress({ done: found, of: 0 }));
         setTotal(ids.length);
-        setPartial(false);
       } else {
         const planRes = await fetch(`/api/scan/plan?size=${size}`);
         if (planRes.status === 401) return onSignedOut();
         if (!planRes.ok) throw new Error((await planRes.json()).error ?? 'Could not start the scan');
-        const plan: { ids: string[]; total: number; partial: boolean } = await planRes.json();
+        const plan: { ids: string[]; total: number } = await planRes.json();
         ids = plan.ids;
         setTotal(plan.total);
-        setPartial(plan.partial);
       }
       const batches: string[][] = [];
       for (let i = 0; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
@@ -229,20 +238,41 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
       {result && (
         <>
           <div className={styles.head}>
-            <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}{partial ? ' newest' : ''}</span></h3>
-            <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
+            <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}</span></h3>
+            <span className={styles.bulk}>
+              <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
+              <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
+            </span>
           </div>
           <ul className={`card ${styles.list}`}>
-            {result.categories.map((c) => {
+            {cats.map((c) => {
               const on = keptKey(c.key);
+              const isOpen = expanded.includes(c.key);
               return (
                 <li key={c.key} className={on ? styles.on : ''}>
-                  <button className={styles.main} onClick={() => setOpen({ kind: 'cat', key: c.key })}>
+                  <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(c.key)}>
                     <Blaze name={nameOf(c)} />
-                    <span className={styles.text}><b>{nameOf(c)}</b><small>{c.topSenders.join(' · ')}</small></span>
-                    <span className={styles.count}>~{estimate(c).toLocaleString()}</span>
+                    <span className={styles.text}><b>{nameOf(c)}</b><small>~{estimate(c).toLocaleString()} emails</small></span>
+                    <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                   </button>
                   <button className={styles.keep} aria-pressed={on} aria-label={`Keep ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
+                  {isOpen && (
+                    <div className={styles.panel}>
+                      <p className="muted">{c.topSenders.join(' · ')}</p>
+                      {draft?.key === c.key ? (
+                        <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
+                          <input className="field" autoFocus value={draft.value} maxLength={40} aria-label="Name" onChange={(e) => setDraft({ key: c.key, value: e.target.value })} />
+                          <button className="btn btnPrimary">Save</button>
+                        </form>
+                      ) : (
+                        <div className={styles.actions}>
+                          <button className="btn btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
+                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>{c.count} Emails</button>
+                          <button className="btn btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -261,49 +291,21 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
       )}
 
       {cat && (
-        <Sheet title={emails ? `${nameOf(cat)} · ${cat.count}` : nameOf(cat)} onClose={close}>
-          {emails ? (
-            <>
-              <button className="btn btnGhost btnSmall" onClick={() => setEmails(false)}><BackIcon /> Back</button>
-              <ul className={styles.emails}>
-                {cat.ids.map((id) => {
-                  const m = byId.get(id)!;
-                  return (
-                    <li key={id}>
-                      <Avatar name={m.fromName} size={36} />
-                      <span className={styles.mail}>
-                        <span className={styles.mailTop}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
-                        <span className={styles.subject}>{m.subject}</span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          ) : (
-            <>
-              <div className={styles.sheetHead}>
-                <Blaze name={nameOf(cat)} size={22} />
-                <p className={`serif ${styles.big}`}>About {estimate(cat).toLocaleString()} <span>emails</span></p>
-              </div>
-              <p className="muted">{cat.topSenders.join(' · ')}</p>
-              {draft === null ? (
-                <div className={styles.actions}>
-                  <button className={`btn ${keptKey(cat.key) ? 'btnSoft' : 'btnPrimary'}`} onClick={() => toggle(cat)}>{keptKey(cat.key) ? <><CheckIcon /> Kept</> : 'Keep'}</button>
-                  <button className="btn" onClick={() => setDraft(nameOf(cat))}><PencilIcon /> Rename</button>
-                </div>
-              ) : (
-                <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(cat, draft); }}>
-                  <input className="field" autoFocus value={draft} maxLength={40} aria-label="Name" onChange={(e) => setDraft(e.target.value)} />
-                  <button className="btn btnPrimary">Save</button>
-                </form>
-              )}
-              <div className={styles.actions}>
-                <button className="btn" onClick={() => setEmails(true)}>See {cat.count} Emails</button>
-                <button className="btn" onClick={() => { const q = cat.q; close(); onSearch(q); }}>Search All</button>
-              </div>
-            </>
-          )}
+        <Sheet title={`${nameOf(cat)} · ${cat.count}`} onClose={close}>
+          <ul className={styles.emails}>
+            {cat.ids.map((id) => {
+              const m = byId.get(id)!;
+              return (
+                <li key={id}>
+                  <Avatar name={m.fromName} size={36} />
+                  <span className={styles.mail}>
+                    <span className={styles.mailTop}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
+                    <span className={styles.subject}>{m.subject}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </Sheet>
       )}
 

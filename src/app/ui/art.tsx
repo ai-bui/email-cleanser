@@ -189,9 +189,15 @@ export type MoodName = keyof typeof MOODS;
 /** The color at the very top of a sky, so the phone's status bar can match it. */
 export const skyTop = (mood: MoodName) => MOODS[mood].sky[0][1];
 
-/** A soft cloud: a few overlapping puffs on a flat bottom. */
-function cloud(x: number, y: number, s: number) {
-  return `M${f(x - 14 * s)},${f(y)}a${f(6 * s)},${f(6 * s)} 0 0 1 ${f(8 * s)},${f(-6 * s)}a${f(8 * s)},${f(8 * s)} 0 0 1 ${f(14 * s)},${f(-3 * s)}a${f(6 * s)},${f(6 * s)} 0 0 1 ${f(10 * s)},${f(5 * s)}a${f(4 * s)},${f(4 * s)} 0 0 1 ${f(-4 * s)},${f(4 * s)}Z`;
+/** A cumulus cloud: lumpy puffs on a flat base, with a shaded underside. Returned as ellipses (cx, cy, rx, ry). */
+function puffy(x: number, y: number, s: number) {
+  const bit = (dx: number, dy: number, rx: number, ry: number) => [x + dx * s, y + dy * s, rx * s, ry * s] as const;
+  return { body: [bit(0, 0, 17, 4), bit(-10, -3, 8, 5.5), bit(-2, -6, 10, 8), bit(8, -3.5, 8.5, 6), bit(16, -0.5, 6, 3.2), bit(-17, 0, 5, 2.8)], shade: [bit(0, 2, 17, 3), bit(9, 1, 9, 3)] };
+}
+
+/** A wisp of high cloud: one long, thin, curving streak. */
+function wisp(x: number, y: number, w: number, bend: number) {
+  return `M${f(x)},${f(y)}C${f(x + w * 0.3)},${f(y - bend)} ${f(x + w * 0.65)},${f(y + bend * 0.7)} ${f(x + w)},${f(y - bend * 0.3)}`;
 }
 
 /**
@@ -209,6 +215,7 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   const y = (o: number) => H - (92 - o) * k; // places a height from the original 90-tall picture, measured up from the ground
   const horizon = y(34); // about where the tallest peaks reach
   const sunset = mood === 'sunset';
+  const tall = H > 120; // the sign-in picture: its title sits higher up the sky, so the wisps stay below it
   const night = mood === 'night';
 
   // One landscape for every screen: only the sky and the light change. The sun and moon share one spot, in a dip of
@@ -227,7 +234,10 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
 
   const stars = night ? Array.from({ length: Math.round(H / 4) }, () => [r() * 300, r() * horizon, 0.25 + r() * 0.5, 0.25 + r() * 0.55] as const) : [];
   // Clouds and birds stay between the title and the account button, so they never sit behind either.
-  const clouds = mood === 'day' ? [[118 + r() * 20, horizon * (0.74 + r() * 0.12), 0.7 + r() * 0.25], [238 + r() * 8, horizon * (0.8 + r() * 0.1), 0.5 + r() * 0.2]] as const : [];
+  // Day has a mix: a couple of lumpy cumulus and some long wisps of high cloud. Sunset has only the wisps, lit warm.
+  const clouds = mood === 'day' ? ([[118 + r() * 16, horizon * (0.78 + r() * 0.08), 0.8 + r() * 0.2], [240 + r() * 6, horizon * (0.84 + r() * 0.06), 0.5 + r() * 0.15]] as const) : [];
+  const wisps = mood === 'night' ? [] : [[88 + r() * 10, horizon * ((tall ? 0.74 : 0.52) + r() * 0.06), 44 + r() * 12, 2.2], [150 + r() * 10, horizon * ((tall ? 0.82 : 0.62) + r() * 0.06), 34 + r() * 10, 1.8], ...(tall ? [[30 + r() * 20, horizon * (0.9 + r() * 0.05), 40 + r() * 12, 1.6]] : [])] as const;
+  const wispColor = sunset ? '#ffc9a0' : '#ffffff';
   const birds = night ? [] : Array.from({ length: 3 }, (_, i) => [128 + i * 20 + r() * 6, horizon * (0.3 + r() * 0.12) + i * 2, 2 + r() * 1.5] as const);
   const rim = { fill: 'none', stroke: m.rim[0], strokeOpacity: m.rim[1], strokeLinecap: 'round' as const };
 
@@ -247,6 +257,7 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
           <stop offset="1" stopColor="#5ef0b0" stopOpacity="0" />
         </linearGradient>
         {/* The moon's crescent is cut out, so the aurora shows through where the shadow is. */}
+        <filter id={`b${id}`} x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="0.45" /></filter>
         <mask id={`c${id}`}>
           <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill="#fff" />
           <circle cx={f(ox + or * 0.42)} cy={f(oy - or * 0.22)} r={f(or * 0.86)} fill="#000" />
@@ -264,7 +275,16 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
       {stars.map(([sx, sy, s, o], i) => <circle key={i} className="art-twinkle" style={{ animationDuration: `${f(2 + (i % 5) * 0.9)}s`, animationDelay: `-${f((i * 0.7) % 4)}s` }} cx={f(sx)} cy={f(sy)} r={f(s)} fill="#f4f1e4" opacity={f(o)} />)}
       <circle className={sunset ? 'art-breathe' : undefined} cx={f(ox)} cy={f(oy)} r={f(or * (sunset ? 5 : 4))} fill={`url(#g${id})`} />
       <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill={m.orb} mask={night ? `url(#c${id})` : undefined} />
-      {clouds.map(([cx, cy, s], i) => <path key={i} className="art-drift" style={{ animationDuration: `${22 + i * 9}s` }} d={cloud(cx, cy, s)} fill="#fff" opacity="0.88" />)}
+      {wisps.map(([wx, wy, w, bend], i) => <path key={`w${i}`} className="art-drift" style={{ animationDuration: `${30 + i * 7}s` }} d={wisp(wx, wy, w, bend)} fill="none" stroke={wispColor} strokeWidth={f(0.9 - i * 0.12)} strokeLinecap="round" opacity={sunset ? 0.6 : 0.55} filter={`url(#b${id})`} />)}
+      {clouds.map(([cx, cy, s], i) => {
+        const c = puffy(cx, cy, s);
+        return (
+          <g key={i} className="art-drift" style={{ animationDuration: `${22 + i * 9}s` }} filter={`url(#b${id})`}>
+            {c.shade.map(([ex, ey, rx, ry], j) => <ellipse key={`s${j}`} cx={f(ex)} cy={f(ey)} rx={f(rx)} ry={f(ry)} fill="#9fbdd8" opacity="0.6" />)}
+            {c.body.map(([ex, ey, rx, ry], j) => <ellipse key={j} cx={f(ex)} cy={f(ey)} rx={f(rx)} ry={f(ry)} fill="#fff" opacity="0.94" />)}
+          </g>
+        );
+      })}
       <g className="art-fly">{birds.map(([bx, by, s], i) => <path key={i} className="art-flap" style={{ animationDelay: `-${f(i * 0.17)}s` }} d={`M${f(bx - s)},${f(by)} Q${f(bx - s / 2)},${f(by - s * 0.8)} ${f(bx)},${f(by)} Q${f(bx + s / 2)},${f(by - s * 0.8)} ${f(bx + s)},${f(by)}`} fill="none" stroke={sunset ? '#2b1630' : '#123a4f'} strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />)}</g>
 
       <path d={range.range} fill={m.peaks[0]} />

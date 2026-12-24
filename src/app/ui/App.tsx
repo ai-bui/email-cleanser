@@ -231,18 +231,21 @@ export function App() {
         </form>
 
         {sorted.length > 0 && (
-          <div className={styles.piles}>
+          <>
+            <h3 className={`eyebrow ${styles.caption}`}>Categories</h3>
+            <div className={styles.piles}>
               <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
-                <span className={styles.pileTop}><Blaze name="Review" size={11} /><span className={styles.pileCount}>Unsorted</span></span>
-                <span className={styles.pileName}>Review</span>
+                <Blaze name="Review" size={12} />
+                <span className={styles.pileText}><b>Review</b><small>Not sorted yet</small></span>
               </button>
               {sorted.map((l) => (
                 <button key={l.id} className={`${styles.pile} ${labelId === l.id ? styles.pileOn : ''}`} onClick={() => pick(l.id)}>
-                  <span className={styles.pileTop}><Blaze name={l.name} size={11} /><span className={styles.pileCount}>{(l.count ?? 0).toLocaleString()}</span></span>
-                  <span className={styles.pileName}>{short(l.name)}</span>
+                  <Blaze name={l.name} size={12} />
+                  <span className={styles.pileText}><b>{short(l.name)}</b><small>{(l.count ?? 0).toLocaleString()} emails</small></span>
                 </button>
               ))}
-          </div>
+            </div>
+          </>
         )}
 
         <div className={styles.chips}>
