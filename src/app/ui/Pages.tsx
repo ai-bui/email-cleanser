@@ -1,4 +1,4 @@
-import { ShieldIcon, UndoIcon } from './icons';
+import { ShieldIcon } from './icons';
 import { Sheet } from './Sheet';
 import { Steps } from './Steps';
 import styles from './Pages.module.css';
@@ -7,10 +7,21 @@ export function Help({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="How It Works" onClose={onClose}>
       <Steps />
-      <ul className={styles.points}>
-        <li><ShieldIcon /><span><b>Never Deletes</b><small>Junk gets a To Delete label instead.</small></span></li>
-        <li><UndoIcon /><span><b>Undo Any Run</b><small>Your last three runs, one tap each, on the Apply tab.</small></span></li>
-      </ul>
+      <ol className={styles.how}>
+        <li>
+          <b>Scan Mail</b>
+          <p>On the Labels tab, scan a sample of 250, 500, or 1,000 emails, or all of them. A sample takes under a minute. A full scan takes about a minute for every 2,700 emails. It suggests labels based on who sent each email and what kind it is.</p>
+        </li>
+        <li>
+          <b>Pick Labels</b>
+          <p>Pick the suggestions you like. You can also make your own labels and preview which emails each one would match.</p>
+        </li>
+        <li>
+          <b>Apply Labels</b>
+          <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any run with one tap.</p>
+        </li>
+      </ol>
+      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> Mark junk with the To Delete label, then delete it all in Gmail when you are ready. This app never deletes anything.</span></p>
     </Sheet>
   );
 }

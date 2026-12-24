@@ -1,8 +1,8 @@
-.points { display: grid; gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; }
-.points li { display: flex; gap: 14px; align-items: flex-start; }
-.points svg { flex: none; margin-top: 1px; color: var(--needle); }
-.points b { display: block; font-weight: 600; }
-.points small { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+.how { display: grid; gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; }
+.how b { display: block; font-weight: 600; }
+.how p { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.tip { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--lichen); color: var(--spruce); font-size: 14px; line-height: 1.45; }
+.tip svg { flex: none; margin-top: 1px; }
 
 .prose { display: grid; gap: 6px; line-height: 1.5; }
 .prose p { margin: 0 0 8px; }
