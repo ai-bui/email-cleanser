@@ -1,0 +1,42 @@
+import type { MessageSummary } from '@/lib/gmail';
+
+// A scan in progress, kept in the browser's database (IndexedDB) because thousands of emails are too big for the
+// small storage the rest of the app uses. It lets a scan that was cut off carry on instead of starting over.
+export type SavedScan = { savedAt: number; size: number; total: number; ids: string[]; next: number; got: MessageSummary[] };
+
+const DAY = 24 * 60 * 60 * 1000; // the mailbox changes, so an old scan isn't worth carrying on
+const NAME = 'cleanser';
+const STORE = 'scan';
+
+const open = () =>
+  new Promise<IDBDatabase>((ok, fail) => {
+    const req = indexedDB.open(NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => fail(req.error);
+  });
+
+async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  try {
+    const db = await open();
+    return await new Promise<T>((ok, fail) => {
+      const tx = db.transaction(STORE, mode);
+      const req = go(tx.objectStore(STORE));
+      tx.oncomplete = () => { db.close(); ok(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); fail(tx.error); };
+    });
+  } catch {
+    return null; // private browsing or a full disk: the scan just can't be resumed
+  }
+}
+
+export const saveScan = (s: Omit<SavedScan, 'savedAt'>) => run('readwrite', (st) => st.put({ ...s, savedAt: Date.now() }, 'current'));
+export const clearScan = () => run('readwrite', (st) => st.delete('current'));
+export async function loadScan(): Promise<SavedScan | null> {
+  const s = (await run<SavedScan | undefined>('readonly', (st) => st.get('current'))) ?? null;
+  if (s && Date.now() - s.savedAt > DAY) {
+    clearScan();
+    return null;
+  }
+  return s;
+}

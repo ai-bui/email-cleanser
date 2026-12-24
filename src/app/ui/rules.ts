@@ -34,9 +34,26 @@ export const loadNames = (): Record<string, string> => {
 };
 export const saveNames = (names: Record<string, string>) => localStorage.setItem(NAMES, JSON.stringify(names));
 
+// An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
+// How far it got is in the run saved under the same `at`.
+export type Job = { at: number; todo: { labelName: string; ids: string[] }[] };
+const JOB = 'cleanser.job';
+export const loadJob = (): Job | null => {
+  try {
+    return JSON.parse(localStorage.getItem(JOB) ?? 'null');
+  } catch {
+    return null;
+  }
+};
+export const saveJob = (job: Job) => {
+  try { localStorage.setItem(JOB, JSON.stringify(job)); } catch { /* storage is full, so this one can't be resumed */ }
+};
+export const clearJob = () => localStorage.removeItem(JOB);
+
 export const loadRuns = () => read<Run>(RUNS);
 export function pushRun(run: Run) {
-  const runs = [run, ...loadRuns()].slice(0, MAX_RUNS);
+  // A run is saved as it goes, so a later save of the same run replaces the earlier one.
+  const runs = [run, ...loadRuns().filter((r) => r.at !== run.at)].slice(0, MAX_RUNS);
   while (runs.length > 1 && runs.reduce((n, r) => n + countOf(r), 0) > MAX_IDS) runs.pop();
   try {
     localStorage.setItem(RUNS, JSON.stringify(runs));

@@ -101,7 +101,19 @@ export async function gmailFetch<T>(
       await sleep(300 * 2 ** attempt + Math.random() * 200); // the pause is outside the slot, so others can use it
       continue;
     }
-    if (!res.ok) throw new GmailError(res.status, await res.text());
+    if (!res.ok) {
+      const text = await res.text();
+      // Gmail also has a per-minute budget, and it answers 403 "Quota exceeded" when a scan spends it too fast. That
+      // clears on its own, so wait a little longer than for a 429, then report it as "busy" so the app can slow down.
+      if (res.status === 403 && /quota exceeded|rateLimitExceeded/i.test(text)) {
+        if (attempt < 2) {
+          await sleep(2000 * 2 ** attempt + Math.random() * 500);
+          continue;
+        }
+        throw new GmailError(429, text);
+      }
+      throw new GmailError(res.status, text);
+    }
     const text = await res.text(); // batchModify answers with nothing at all
     return (text ? JSON.parse(text) : {}) as T;
   }

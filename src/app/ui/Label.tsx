@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { rankOf } from '@/lib/categorize';
 import { Blaze } from './art';
 import { CheckIcon, ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
+import { useKeepAwake } from './useKeepAwake';
 import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, without } from './labeling';
-import { countOf, dropRun, loadRuns, loadRules, pushRun, saveRules, type Run, type SavedRule } from './rules';
+import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
+import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
 
 type Group = { key: string; name: string; labelName: string; ids: string[] };
@@ -27,6 +29,10 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const [fraction, setFraction] = useState(0);
   const [error, setError] = useState('');
   const [undoAsk, setUndoAsk] = useState<Run | null>(null);
+  useKeepAwake(phase === 'applying' || phase === 'undoing' || phase === 'removing');
+  const [job, setJob] = useState<Job | null>(null); // an apply that was cut off and can be carried on
+  const pause = useRef(false);
+  const [applyAsk, setApplyAsk] = useState(false); // a very big apply waits here for a yes
   const [removeAsk, setRemoveAsk] = useState<OnMailLabel | null>(null);
 
   // Kept categories and past runs live in the browser, so look again whenever this tab is opened.
@@ -34,6 +40,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     if (!active) return;
     setRules(loadRules());
     setRuns(loadRuns());
+    setJob(loadJob());
     refreshLabels();
   }, [active, rev]);
 
@@ -100,35 +107,71 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     }
   };
 
+  const askApply = () => {
+    const total = plan?.groups.reduce((s, g) => s + g.ids.length, 0) ?? 0;
+    if (applyMinutes(total) >= LONG_MINUTES) setApplyAsk(true);
+    else apply();
+  };
+
+  // Starting an apply saves the whole plan first, so an interruption can be carried on from where it stopped.
   const apply = async () => {
     if (!plan) return;
+    const todo = plan.groups.filter((g) => g.ids.length).map((g) => ({ labelName: g.labelName, ids: g.ids }));
+    const next: Job = { at: Date.now(), todo };
+    saveJob(next);
+    setJob(next);
+    setPlan(null);
+    await runJob(next);
+  };
+
+  // Labels a thousand emails at a time. Each step is saved as a run, so a job picks up after the emails already done,
+  // and whatever was labeled can be undone even if the page is closed halfway.
+  const runJob = async (j: Job) => {
     setPhase('applying');
     setError('');
+    pause.current = false;
     try {
-      const todo = plan.groups.filter((g) => g.ids.length).map((g) => ({ labelName: g.labelName, ids: g.ids }));
-      const total = todo.reduce((s, t) => s + t.ids.length, 0);
+      const total = j.todo.reduce((s, t) => s + t.ids.length, 0);
       setStatus('Making labels');
-      const map = await ensure([PARENT, ...todo.map((t) => t.labelName)]);
+      const map = await ensure([PARENT, ...j.todo.map((t) => t.labelName)]);
+      const prior = loadRuns().find((r) => r.at === j.at)?.entries ?? [];
+      const entries: Run['entries'] = [];
       let done = 0;
-      const entries = [];
-      for (const t of todo) {
+      for (const t of j.todo) {
         setStatus(t.labelName.replace(`${PARENT}/`, ''));
-        await change(t.ids, [map[t.labelName]], [], (k) => setFraction((done + k) / total));
+        const start = prior.find((e) => e.name === t.labelName)?.ids.length ?? 0;
+        const finished = await change(
+          t.ids.slice(start),
+          [map[t.labelName]],
+          [],
+          (k) => {
+            setFraction((done + start + k) / total);
+            pushRun({ at: j.at, what: 'Applied Labels', entries: [...entries, { labelId: map[t.labelName], name: t.labelName, ids: t.ids.slice(0, start + k) }] });
+          },
+          () => pause.current,
+        );
+        if (!finished) {
+          setRuns(loadRuns());
+          setPhase('idle');
+          return onToast('Paused. You can pick up where it stopped.');
+        }
         done += t.ids.length;
         entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids });
       }
-      const run: Run = { at: Date.now(), what: 'Applied Labels', entries };
+      const run: Run = { at: j.at, what: 'Applied Labels', entries };
       pushRun(run);
+      clearJob();
+      setJob(null);
       setRuns(loadRuns());
       // The picks are used up, so clear them. The Labels tab and the badge on the Apply tab empty out with them.
       saveRules([]);
       setRules([]);
       onApplied();
       onToast(`${n(total)} emails labeled`, run);
-      setPlan(null);
       setPhase('idle');
       refreshLabels();
     } catch (e) {
+      setRuns(loadRuns());
       fail(e);
     }
   };
@@ -157,6 +200,15 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const asks = (
     <>
       {undoAsk && <Confirm title="Undo This Run?" body={undoWords(undoAsk)} action="Undo" onCancel={() => setUndoAsk(null)} onConfirm={() => { const r = undoAsk; setUndoAsk(null); undo(r); }} />}
+      {applyAsk && plan && (
+        <Confirm
+          title="Apply This Many Labels?"
+          body={`Labeling ${plan.groups.reduce((s, g) => s + g.ids.length, 0).toLocaleString()} emails takes ${minutesWords(applyMinutes(plan.groups.reduce((s, g) => s + g.ids.length, 0)))}. Keep this screen open until it finishes. Nothing is deleted, and you can undo it.`}
+          action="Apply"
+          onCancel={() => setApplyAsk(false)}
+          onConfirm={() => { setApplyAsk(false); apply(); }}
+        />
+      )}
       {removeAsk && (
         <Confirm
           title={<>Remove <span className={styles.subject}><Blaze name={removeAsk.name} size={11} />{removeAsk.name.replace(`${PARENT}/`, '')}</span>?</>}
@@ -188,7 +240,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
   return (
     <section>
-      {!plan && !busy && (
+      {job && !plan && !busy && <Interrupted job={job} runs={runs} onResume={() => runJob(job)} onDiscard={() => { clearJob(); setJob(null); }} />}
+      {!plan && !busy && !job && (
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
@@ -206,13 +259,14 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : phase === 'removing' ? 'Removing…' : 'Undoing…'}</h2>
           <div className="progress"><div style={{ width: phase === 'finding' ? '100%' : `${Math.max(4, fraction * 100)}%` }} /></div>
           <p className={styles.small}>{status}</p>
+          {phase === 'applying' && <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>}
         </div>
       )}
 
       {plan && phase === 'ready' && (
         <div className={`card ${styles.card}`}>
           <p className={`serif ${styles.total}`}>{n(planTotal)} <span>emails to label</span></p>
-          <p className={styles.small}>Nothing has changed in Gmail yet.</p>
+          <p className={styles.small}>Nothing has changed in Gmail yet. Applying takes {minutesWords(applyMinutes(planTotal))}.</p>
           <ul className={styles.rows}>
             {plan.groups.map((g) => (
               <li key={g.key}><Blaze name={g.name} /><span>{g.name}</span><b>{n(g.ids.length)}</b></li>
@@ -220,7 +274,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           </ul>
           <div className={styles.actions}>
             <button className="btn" onClick={() => { setPlan(null); setPhase('idle'); }}>Cancel</button>
-            <button className="btn btnPrimary" disabled={!planTotal} onClick={apply}>Apply Labels</button>
+            <button className="btn btnPrimary" disabled={!planTotal} onClick={askApply}>Apply Labels</button>
           </div>
         </div>
       )}
@@ -230,6 +284,23 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {!busy && !plan && <OnMail labels={onMail} onRemove={setRemoveAsk} />}
       {asks}
     </section>
+  );
+}
+
+/** An apply that stopped partway: how far it got, and a way to carry on or let it go. What was labeled stays in Recent Runs to undo. */
+function Interrupted({ job, runs, onResume, onDiscard }: { job: Job; runs: Run[]; onResume: () => void; onDiscard: () => void }) {
+  const total = job.todo.reduce((s, t) => s + t.ids.length, 0);
+  const done = runs.find((r) => r.at === job.at);
+  const left = total - (done ? countOf(done) : 0);
+  return (
+    <div className={`card ${styles.card}`}>
+      <h2 className="serif">Apply Paused</h2>
+      <p className={styles.small}>{n(total - left)} of {n(total)} emails labeled. Carrying on takes {minutesWords(applyMinutes(left))}.</p>
+      <div className={styles.actions}>
+        <button className="btn" onClick={onDiscard}>Discard</button>
+        <button className="btn btnPrimary" onClick={onResume}>Resume</button>
+      </div>
+    </div>
   );
 }
 

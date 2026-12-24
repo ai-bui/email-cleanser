@@ -103,6 +103,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .muted { color: var(--muted); font-size: 13px; }
 
 /* A thin bar with a slow sheen, calm enough to watch for a few minutes. */
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--spruce); animation: spin 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .progress { height: 6px; border-radius: 99px; background: var(--mist); overflow: hidden; }
 .progress > div { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--spruce), var(--needle) 40%, var(--moss) 50%, var(--needle) 60%, var(--spruce)); background-size: 300% 100%; animation: sheen 2.4s linear infinite; transition: width 0.25s; }
 @keyframes sheen { from { background-position: 100% 0; } to { background-position: -200% 0; } }

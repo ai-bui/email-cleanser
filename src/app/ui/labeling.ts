@@ -11,7 +11,13 @@ export class SignedOut extends Error {}
 export const labelNameFor = (category: string) => `${PARENT}/${category.replace(/\//g, '-').slice(0, 100)}`;
 
 async function call<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  // Gmail's speed limit clears in a few seconds, so wait quietly and try again; the screen already shows it working.
+  let res: Response;
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    if (res.status !== 429 || attempt >= 5) break;
+    await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+  }
   if (res.status === 401) throw new SignedOut();
   const j = await res.json();
   if (!res.ok) throw new Error(j.error ?? 'Something went wrong');
@@ -46,11 +52,14 @@ export async function ensure(names: string[]): Promise<Record<string, string>> {
   return (await call<{ ids: Record<string, string> }>('/api/label/ensure', { names })).ids;
 }
 
-export async function change(ids: string[], add: string[], remove: string[], onProgress?: (done: number) => void) {
+/** Returns false if `paused` said to stop before every email was done. */
+export async function change(ids: string[], add: string[], remove: string[], onProgress?: (done: number) => void, paused?: () => boolean): Promise<boolean> {
   for (let i = 0; i < ids.length; i += CHUNK) {
+    if (paused?.()) return false;
     await call('/api/label/apply', { ids: ids.slice(i, i + CHUNK), add, remove });
     onProgress?.(Math.min(i + CHUNK, ids.length));
   }
+  return true;
 }
 
 /** Puts one label on a list of emails and remembers it, so it can be undone. */

@@ -6,12 +6,16 @@ import { propose } from '@/lib/categorize';
 import { buildQuery, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
 import { Avatar, Blaze } from './art';
+import { Confirm } from './Confirm';
 import { CustomRule } from './CustomRule';
 import { FoldButton } from './FoldButton';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { SignedOut, gather } from './labeling';
+import { minutesWords, scanMinutes } from './pace';
 import { Packs } from './Packs';
+import { clearScan, loadScan, saveScan, type SavedScan } from './scanStore';
+import { useKeepAwake } from './useKeepAwake';
 import { loadCustom, loadNames, loadRules, saveCustom, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
@@ -38,14 +42,29 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   const [expanded, setExpanded] = useState<string[]>([]); // suggested rows that are opened up
   const [form, setForm] = useState<CustomDef | 'new' | null>(null);
   const [packs, setPacks] = useState(false);
+  const [longAsk, setLongAsk] = useState<{ emails: number; answer: (go: boolean) => void } | null>(null); // a big scan waits here for a yes
+  const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
+  const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
+  useKeepAwake(phase === 'scanning');
   const stop = useRef(false);
+  const pause = useRef(false);
+  const live = useRef<Omit<SavedScan, 'savedAt'> | null>(null); // what the running scan would save right now
   const byId = useMemo(() => new Map(sample.map((m) => [m.id, m])), [sample]);
 
   useEffect(() => {
     setRules(loadRules());
     setNames(loadNames());
     setCustoms(loadCustom());
+    loadScan().then((s) => { if (s && s.next < s.ids.length) setSaved(s); });
   }, []);
+
+  // Phones can close a page right after it is hidden, so save the scan's progress at that moment too.
+  useEffect(() => {
+    if (phase !== 'scanning') return;
+    const hide = () => { if (document.visibilityState === 'hidden' && live.current) saveScan(live.current); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [phase]);
 
   // Applying labels clears the picks, so look again when told something changed elsewhere.
   useEffect(() => { if (rev) setRules(loadRules()); }, [rev]);
@@ -127,25 +146,39 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
     for (let attempt = 0; ; attempt++) {
       const res = await fetch(`/api/scan/batch?ids=${batch.join(',')}`);
       if (res.status === 401) throw new SignedOut();
-      if (res.ok) return (await res.json()).messages;
-      if (attempt >= 3) throw new Error((await res.json()).error ?? 'The scan stopped early');
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      if (res.ok) { setWaiting(false); return (await res.json()).messages; }
+      if (attempt >= 6) throw new Error((await res.json()).error ?? 'The scan stopped early');
+      // Gmail's per-minute budget takes a while to refill, so wait quietly with a spinner and keep going.
+      if (res.status === 429) setWaiting(true);
+      await new Promise((r) => setTimeout(r, res.status === 429 ? 4000 * (attempt + 1) : 1500 * (attempt + 1)));
     }
   };
 
   const scan = async () => {
     setPhase('scanning');
+    setWaiting(false);
     setError('');
     setResult(null);
     setProgress({ done: 0, of: 0 });
     stop.current = false;
+    pause.current = false;
+    clearScan();
+    setSaved(null);
     try {
       let ids: string[];
+      let planTotal = 0;
       if (size === 0) {
         // Everything: list every id, then read them all. Takes a few minutes because Gmail limits how fast we can read.
         setStatus('Listing your mail');
         ids = await gather('', (found) => setProgress({ done: found, of: 0 }));
         setTotal(ids.length);
+        planTotal = ids.length;
+        // Listing is quick, so the real count is known before the slow part. Ask first if reading will take a while.
+        // Reading everything is the one scan whose length isn't known up front, so it always asks, with the real count.
+        if (!(await new Promise<boolean>((answer) => setLongAsk({ emails: ids.length, answer })))) {
+          setPhase('idle');
+          return;
+        }
       } else {
         const planRes = await fetch(`/api/scan/plan?size=${size}`);
         if (planRes.status === 401) return onSignedOut();
@@ -153,34 +186,103 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
         const plan: { ids: string[]; total: number } = await planRes.json();
         ids = plan.ids;
         setTotal(plan.total);
+        planTotal = plan.total;
       }
-      const batches: string[][] = [];
-      for (let i = 0; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
-      const got: MessageSummary[] = [];
-      let next = 0;
-      // Two batches at a time stays under Gmail's speed limit.
-      const worker = async () => {
-        while (next < batches.length && !stop.current) {
-          got.push(...(await fetchBatch(batches[next++])));
-          setProgress({ done: got.length, of: ids.length });
-        }
-      };
-      await Promise.all([worker(), worker()]);
-      if (!got.length) throw new Error('No mail was read');
-      setSample(got);
-      setResult(propose(got));
-      setPhase('done');
+      await read(ids, [], 0, planTotal, size);
     } catch (e) {
-      if (e instanceof SignedOut) return onSignedOut();
-      setError(e instanceof Error ? e.message : 'The scan stopped early');
-      setPhase('idle');
+      failScan(e);
     }
+  };
+
+  const failScan = (e: unknown) => {
+    if (e instanceof SignedOut) return onSignedOut();
+    setError(e instanceof Error ? e.message : 'The scan stopped early');
+    setPhase('idle');
+    loadScan().then((s) => { if (s && s.next < s.ids.length) setSaved(s); });
+  };
+
+  // Reads the emails two batches at a time, from where `from` says. Progress is kept in the browser's database every so
+  // often, when paused, and when something goes wrong, so a cut-off scan can carry on.
+  const read = async (ids: string[], got: MessageSummary[], from: number, all: number, sz: number) => {
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
+    const finished = new Set<number>();
+    for (let i = 0; i < Math.ceil(from / BATCH); i++) finished.add(i);
+    const seen = new Set(got.map((m) => m.id));
+    let next = finished.size;
+    let failed = false;
+    // The two workers can be at different batches, so only the unbroken run of finished ones counts as safely read.
+    const state = () => {
+      let safe = 0;
+      while (finished.has(safe)) safe++;
+      return { size: sz, total: all, ids, next: Math.min(safe * BATCH, ids.length), got };
+    };
+    live.current = state();
+    setProgress({ done: state().next, of: ids.length });
+    const worker = async () => {
+      while (next < batches.length && !stop.current && !pause.current && !failed) {
+        const at = next++;
+        try {
+          for (const m of await fetchBatch(batches[at])) {
+            if (seen.has(m.id)) continue;
+            seen.add(m.id);
+            got.push(m);
+          }
+        } catch (e) {
+          failed = true;
+          throw e;
+        }
+        finished.add(at);
+        setProgress({ done: got.length, of: ids.length });
+        live.current = state();
+        if (finished.size % 20 === 0) saveScan(live.current);
+      }
+    };
+    try {
+      await Promise.all([worker(), worker()]);
+    } catch (e) {
+      await saveScan(state());
+      throw e;
+    }
+    if (pause.current) {
+      await saveScan(state());
+      setSaved({ ...state(), savedAt: Date.now() });
+      setPhase('idle');
+      return;
+    }
+    if (!got.length) throw new Error('No mail was read');
+    clearScan();
+    setSaved(null);
+    live.current = null;
+    setSample(got);
+    setResult(propose(got));
+    setPhase('done');
+  };
+
+  const resume = () => {
+    if (!saved) return;
+    const s = saved;
+    setSaved(null);
+    setPhase('scanning');
+    setWaiting(false);
+    setError('');
+    setResult(null);
+    setSize(s.size);
+    setTotal(s.total);
+    stop.current = false;
+    pause.current = false;
+    read(s.ids, [...s.got], s.next, s.total, s.size).catch(failScan);
+  };
+
+  const startOver = () => {
+    clearScan();
+    setSaved(null);
   };
 
   // The sample is a slice of the mailbox, so scale its share up to a rough size for the whole thing.
   const estimate = (c: Category) => Math.max(c.count, Math.round(c.share * total));
   const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
-  const minutes = Math.max(1, Math.round((progress.of - progress.done) / 2700));
+  const minutes = Math.max(1, Math.round(scanMinutes(progress.of - progress.done)));
 
   return (
     <section>
@@ -193,10 +295,26 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
               <p className="muted">
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${progress.of > 1500 ? ` · about ${minutes} min left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
               </p>
-              {size === 0 && progress.of > 0 && <button className="btn btnSmall" onClick={() => { stop.current = true; }}>Stop Here</button>}
+              {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
+              {progress.of > 0 && (
+                <div className={styles.sizes}>
+                  <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>
+                  {size === 0 && <button className="btn btnSmall" onClick={() => { stop.current = true; }}>Stop Here</button>}
+                </div>
+              )}
             </>
           ) : (
             <>
+              {saved && (
+                <div>
+                  <h2 className="serif">Scan Paused</h2>
+                  <p className={styles.lede}>{saved.next.toLocaleString()} of {saved.ids.length.toLocaleString()} read. Carrying on takes {minutesWords(scanMinutes(saved.ids.length - saved.next))}.</p>
+                  <div className={styles.sizes}>
+                    <button className="btn" onClick={startOver}>Start Over</button>
+                    <button className="btn btnPrimary" onClick={resume}>Resume</button>
+                  </div>
+                </div>
+              )}
               <div>
                 <h2 className="serif">Find Your Labels</h2>
                 <p className={styles.lede}>Nothing changes in Gmail.</p>
@@ -207,6 +325,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
                   {SIZES.map(([label, s]) => <button key={s} className={`chip ${size === s ? 'chipOn' : ''}`} onClick={() => setSize(s)}>{label}</button>)}
                 </div>
               </div>
+              <p className={styles.lede}>{size ? `Takes ${minutesWords(scanMinutes(size))}.` : 'Takes a few minutes. You\'ll see the exact time first.'}</p>
               <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
             </>
           )}
@@ -326,6 +445,15 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
         </Sheet>
       )}
 
+      {longAsk && (
+        <Confirm
+          title="Scan This Much Mail?"
+          body={`Reading ${longAsk.emails.toLocaleString()} emails takes ${minutesWords(scanMinutes(longAsk.emails))}. Keep this screen open until it finishes. Nothing changes in Gmail.`}
+          action="Start Scan"
+          onCancel={() => { longAsk.answer(false); setLongAsk(null); }}
+          onConfirm={() => { longAsk.answer(true); setLongAsk(null); }}
+        />
+      )}
       {packs && <Packs onClose={() => setPacks(false)} onPick={(d) => { setPacks(false); setForm(d); }} />}
       {form && <CustomRule initial={form === 'new' ? null : form} onSave={saveCustomRule} onClose={() => setForm(null)} onSignedOut={onSignedOut} />}
     </section>

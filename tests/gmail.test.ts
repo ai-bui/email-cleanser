@@ -132,6 +132,17 @@ test('a 429 from Gmail is retried, and other errors are not', async () => {
   assert.equal(tries, 1);
 });
 
+test('a 403 for the per-minute quota is retried, and then reported as busy', async () => {
+  const quota = "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'";
+  let calls = 0;
+  const once = (async () => (calls++, calls < 2 ? new Response(quota, { status: 403 }) : new Response('{"ok":true}'))) as typeof fetch;
+  assert.deepEqual(await gmailFetch('t', 'GET', '/profile', {}, once), { ok: true });
+  assert.equal(calls, 2);
+
+  const always = (async () => new Response(quota, { status: 403 })) as typeof fetch;
+  await assert.rejects(gmailFetch('t', 'GET', '/profile', {}, always), /Gmail 429/);
+});
+
 test('no more than a handful of requests are in flight at once', async () => {
   let live = 0;
   let peak = 0;

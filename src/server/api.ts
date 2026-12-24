@@ -10,6 +10,7 @@ export async function withGmail<T>(run: (token: string) => Promise<T>) {
     return NextResponse.json(await run(token));
   } catch (e) {
     if (e instanceof GmailError && e.status === 401) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
+    if (e instanceof GmailError && e.status === 429) return NextResponse.json({ error: 'Gmail is busy. Wait a minute, then try again.' }, { status: 429 });
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Something went wrong' }, { status: 502 });
   }
 }
