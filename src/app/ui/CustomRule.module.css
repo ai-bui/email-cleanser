@@ -1,0 +1,10 @@
+.modes { display: flex; gap: 8px; margin: 14px 0; }
+.conds { display: grid; gap: 8px; margin-bottom: 8px; }
+.conds li { display: flex; gap: 8px; }
+.select { flex: none; height: 46px; border: 1.5px solid color-mix(in srgb, var(--ink) 30%, transparent); border-radius: 14px; padding: 0 10px; background: #fff; font-weight: 700; }
+.x { flex: none; width: 46px; height: 46px; border-radius: 14px; border: 0; background: var(--line); display: grid; place-items: center; padding: 0; }
+.peek { margin-top: 16px; }
+.peek h3 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+.peek li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.from { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subject { grid-column: 1 / -1; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

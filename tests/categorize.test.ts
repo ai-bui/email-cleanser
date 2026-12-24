@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { pickSample, propose, rootDomain, senderGroup } from '../src/lib/categorize.ts';
+import type { MessageSummary } from '../src/lib/gmail.ts';
+
+const NOW = Date.UTC(2026, 11, 1);
+let n = 0;
+const mail = (o: Partial<MessageSummary>): MessageSummary => ({
+  id: `m${n++}`, threadId: 't', fromName: 'Someone', fromAddress: `person${n}@gmail.com`, subject: 'Hi', snippet: '', date: NOW - 1000, labelIds: ['INBOX'], unread: false, hasUnsubscribe: false, ...o,
+});
+
+test('domains are reduced to the company', () => {
+  assert.equal(rootDomain('a@mail.amazon.com'), 'amazon.com');
+  assert.equal(rootDomain('a@news.bbc.co.uk'), 'bbc.co.uk');
+  assert.equal(rootDomain('a@x.org'), 'x.org');
+});
+
+test('webmail senders stay separate, company mail is grouped', () => {
+  assert.equal(senderGroup(mail({ fromAddress: 'ann@gmail.com', fromName: 'Ann' })).q, 'from:ann@gmail.com');
+  assert.equal(senderGroup(mail({ fromAddress: 'deals@mail.shop.com', fromName: 'Shop' })).name, 'From Shop');
+  assert.equal(senderGroup(mail({ fromAddress: 'deals@mail.shop.com' })).q, 'from:shop.com');
+});
+
+test('each email lands in one category, the most specific that fits', () => {
+  const sample = [
+    ...Array.from({ length: 6 }, () => mail({ fromAddress: 'deals@shop.com', fromName: 'Shop', labelIds: ['CATEGORY_PROMOTIONS'], hasUnsubscribe: true })),
+    mail({ subject: 'Your order has shipped', hasUnsubscribe: true }),
+    mail({ labelIds: ['CATEGORY_PROMOTIONS'], hasUnsubscribe: true }),
+    mail({ labelIds: ['CATEGORY_PROMOTIONS'] }),
+    mail({ date: NOW - 3 * 365 * 24 * 3600 * 1000, labelIds: ['CATEGORY_SOCIAL'] }),
+    mail({ fromAddress: 'friend@gmail.com', fromName: 'Friend' }),
+  ];
+  const p = propose(sample, NOW);
+  const by = (k: string) => p.categories.find((c) => c.key === k);
+  assert.equal(by('from:shop.com')?.count, 6); // the sender wins over Promotions and Mailing Lists
+  assert.equal(by('receipts')?.count, 1); // receipts beat Mailing Lists
+  assert.equal(by('lists')?.count, 1); // a promo with an unsubscribe header counts as a mailing list
+  assert.equal(by('promotions')?.count, 1); // only the promo nothing more specific claimed
+  assert.equal(by('social')?.count, 1); // a Gmail tab beats age
+  assert.equal(by('old'), undefined);
+  assert.equal(by('from:friend@gmail.com'), undefined); // one email is not enough for its own category
+  assert.equal(p.unmatched, 1);
+  assert.equal(p.categories.reduce((s, c) => s + c.count, 0) + p.unmatched, p.sampleSize); // nothing counted twice
+  assert.deepEqual(by('from:shop.com')?.topSenders, ['Shop']);
+});
+
+test('an empty sample proposes nothing', () => {
+  assert.deepEqual(propose([], NOW), { categories: [], sampleSize: 0, unmatched: 0 });
+});
+
+test('a random sample has no repeats and never exceeds what exists', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => i);
+  const s = pickSample(ids, 30);
+  assert.equal(s.length, 30);
+  assert.equal(new Set(s).size, 30);
+  assert.equal(pickSample([1, 2], 10).length, 2);
+  assert.equal(ids.length, 100); // the original is left alone
+});
+
+test('a sender outranks receipts, which outrank lists, Gmail tabs, and age', async () => {
+  const { rankOf } = await import('../src/lib/categorize.ts');
+  const order = ['from:shop.com', 'receipts', 'lists', 'promotions', 'social', 'updates', 'forums', 'old'].map(rankOf);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.equal(new Set(order).size, order.length);
+});
+
+test('your own categories beat every suggested one', async () => {
+  const { rankOf } = await import('../src/lib/categorize.ts');
+  assert.ok(rankOf('custom:abc') < rankOf('from:shop.com'));
+});
+
+test('subjects that repeat a pattern share one template', async () => {
+  const { subjectTemplate } = await import('../src/lib/categorize.ts');
+  const a = subjectTemplate('Your order #4821 has shipped');
+  const b = subjectTemplate('Re: your order 77 HAS shipped!');
+  assert.ok(a && b);
+  assert.equal(a.key, b.key);
+  assert.equal(a.q, 'subject:("your order" "has shipped")');
+  assert.equal(subjectTemplate('Ann, your order 9 has shipped')?.key, a.key); // a greeting name is dropped
+  assert.equal(subjectTemplate('Hello'), null); // too short to mean anything
+  assert.equal(subjectTemplate('Thank you'), null);
+});
+
+test('a repeated subject pattern becomes its own category, after busy senders', () => {
+  const sample = [
+    ...Array.from({ length: 7 }, (_, i) => mail({ subject: `Your parcel ${100 + i} is on the way`, labelIds: ['CATEGORY_UPDATES'] })),
+    ...Array.from({ length: 3 }, (_, i) => mail({ subject: `Lunch plans ${i}` })),
+  ];
+  const p = propose(sample, NOW);
+  const t = p.categories.find((c) => c.kind === 'subject');
+  assert.equal(t?.count, 7);
+  assert.equal(t?.name, 'Your Parcel Is On The Way');
+  assert.equal(p.categories.find((c) => c.key === 'updates'), undefined); // the template claimed them first
+  assert.equal(p.categories.reduce((s, c) => s + c.count, 0) + p.unmatched, p.sampleSize);
+});
