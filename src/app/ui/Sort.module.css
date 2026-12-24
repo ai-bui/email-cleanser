@@ -43,7 +43,9 @@
 .rename { display: flex; gap: 8px; margin-top: 14px; }
 .remove { color: var(--berry); }
 
-.emails li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.emails li { border-bottom: 1px solid var(--line); }
+.mailRow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 2px; background: none; border: 0; text-align: left; color: inherit; font: inherit; }
+.mailRow:active { background: var(--mist); }
 .mail { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .mailTop { display: flex; justify-content: space-between; gap: 8px; }
 .from, .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

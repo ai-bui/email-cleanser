@@ -70,6 +70,7 @@ export function App() {
   const [rev, setRev] = useState(0); // bumps after an undo from the toast or after labels are applied, so the other tabs look again
   const [ask, setAsk] = useState<{ title: string; body: string; action: string; tone?: 'berry'; go: () => void } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
+  const [fromList, setFromList] = useState(false); // opened from a label's email list, so the sheet gets a Back button to that list
   const [menu, setMenu] = useState(false);
   const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
   const [hint, setHint] = useState<{ id: 'gmail' | 'ours'; x: number } | null>(null); // which key's explanation is open, and where its arrow points
@@ -144,7 +145,8 @@ export function App() {
     return p;
   }, []);
 
-  const show = async (m: Msg) => {
+  const show = async (m: Msg, list = false) => {
+    setFromList(list);
     setOpen({ ...m, body: 'Loading…' });
     const d = await fetchBody(m);
     setOpen((cur) => (cur?.id !== m.id ? cur : d ?? { ...m, body: 'Could not load this email.' }));
@@ -251,7 +253,7 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort rev={rev} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
+        <Sort rev={rev} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
         <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} />
@@ -344,7 +346,7 @@ export function App() {
       </nav>
 
       {open && (
-        <Sheet title={open.fromName} onClose={() => setOpen(null)} actions={<button className="btn btnBerry btnSmall" onClick={() => mark([open.id])}>Mark To Delete</button>}>
+        <Sheet title={open.fromName} onClose={() => setOpen(null)} onBack={fromList ? () => setOpen(null) : undefined} actions={<button className="btn btnBerry btnSmall" onClick={() => mark([open.id])}>Mark To Delete</button>}>
           <h3 className={`serif ${styles.mailSubject}`}>{open.subject || '(No Subject)'}</h3>
           <p className="muted">{open.fromAddress} · {new Date(open.date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</p>
           <pre className={styles.body}>{open.body}</pre>

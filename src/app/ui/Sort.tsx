@@ -21,7 +21,7 @@ const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,
 
 type Open = { kind: 'cat'; key: string };
 
-export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: number; onSearch: (q: string) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
+export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail }: { rev: number; onSearch: (q: string) => void; onOpenMail: (m: MessageSummary) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
@@ -312,11 +312,13 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel }: { rev: n
               const m = byId.get(id)!;
               return (
                 <li key={id}>
-                  <Avatar name={m.fromName} size={36} />
-                  <span className={styles.mail}>
-                    <span className={styles.mailTop}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
-                    <span className={styles.subject}>{m.subject}</span>
-                  </span>
+                  <button className={styles.mailRow} onClick={() => onOpenMail(m)}>
+                    <Avatar name={m.fromName} size={36} />
+                    <span className={styles.mail}>
+                      <span className={styles.mailTop}><span className={styles.from}>{m.fromName}</span><span className="muted">{when(m.date)}</span></span>
+                      <span className={styles.subject}>{m.subject}</span>
+                    </span>
+                  </button>
                 </li>
               );
             })}
