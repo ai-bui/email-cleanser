@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
 import { propose } from '@/lib/categorize';
-import { buildQuery, describe, type CustomDef } from '@/lib/customRule';
+import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
 import { Avatar, Blaze } from './art';
 import { Confirm } from './Confirm';
@@ -12,7 +12,7 @@ import { FoldButton } from './FoldButton';
 import { Info } from './Info';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
-import { SignedOut, gather } from './labeling';
+import { OFFLINE, SignedOut, errorOf, gather } from './labeling';
 import { minutesWords, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadScan, saveScan, type SavedScan } from './scanStore';
@@ -26,7 +26,7 @@ const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,
 
 type Open = { kind: 'cat'; key: string };
 
-export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail }: { rev: number; onSearch: (q: string) => void; onOpenMail: (m: MessageSummary) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
+export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail }: { rev: number; dismiss: number; onSearch: (q: string) => void; onOpenMail: (m: MessageSummary) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
   const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
@@ -71,6 +71,9 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   // Applying labels clears the picks, so look again when told something changed elsewhere.
   useEffect(() => { if (rev) setRules(loadRules()); }, [rev]);
 
+  // Closing an email opened from a label's list with X closes the list as well; Back is the way to return to it.
+  useEffect(() => { if (dismiss) setOpen(null); }, [dismiss]);
+
   // The tab bar shows how many are kept, so the way to the Label tab is always in view.
   useEffect(() => onKept(rules.length), [rules, onKept]);
 
@@ -80,7 +83,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   const close = () => { setOpen(null); setDraft(null); };
 
   const rename = (c: Category, raw: string) => {
-    const name = raw.replace(/\//g, '-').trim().slice(0, 40);
+    const name = cleanName(raw);
     const next = { ...names };
     if (!name || name === c.name) delete next[c.key];
     else next[c.key] = name;
@@ -106,7 +109,10 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   };
   // One button opens every row in a list, or closes them all once they are all open.
   const foldAll = (keys: string[]) => setExpanded((e) => (keys.every((k) => e.includes(k)) ? e.filter((k) => !keys.includes(k)) : [...new Set([...e, ...keys])]));
-  const flip = (key: string) => setExpanded((e) => (e.includes(key) ? e.filter((k) => k !== key) : [...e, key]));
+  const flip = (key: string) => {
+    if (draft?.key === key) setDraft(null); // closing a row drops a rename that wasn't saved
+    setExpanded((e) => (e.includes(key) ? e.filter((k) => k !== key) : [...e, key]));
+  };
 
   const toggle = (c: Category) => {
     const next = keptKey(c.key) ? rules.filter((r) => r.key !== c.key) : [...rules, { key: c.key, name: nameOf(c), q: c.q }];
@@ -146,13 +152,13 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
   const fetchBatch = async (batch: string[]): Promise<MessageSummary[]> => {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(`/api/scan/batch?ids=${batch.join(',')}`);
-      if (res.status === 401) throw new SignedOut();
-      if (res.ok) { setWaiting(false); return (await res.json()).messages; }
-      if (attempt >= 6) throw new Error((await res.json()).error ?? 'The scan stopped early');
+      const res = await fetch(`/api/scan/batch?ids=${batch.join(',')}`).catch(() => null); // null: the connection dropped
+      if (res?.status === 401) throw new SignedOut();
+      if (res?.ok) { setWaiting(false); return (await res.json()).messages; }
+      if (attempt >= 6) throw new Error(res ? await errorOf(res, 'The scan stopped early.') : OFFLINE);
       // Gmail's per-minute budget takes a while to refill, so wait quietly with a spinner and keep going.
-      if (res.status === 429) setWaiting(true);
-      await new Promise((r) => setTimeout(r, res.status === 429 ? 4000 * (attempt + 1) : 1500 * (attempt + 1)));
+      if (res?.status === 429) setWaiting(true);
+      await new Promise((r) => setTimeout(r, res?.status === 429 ? 4000 * (attempt + 1) : 1500 * (attempt + 1)));
     }
   };
 
@@ -182,9 +188,10 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
           return;
         }
       } else {
-        const planRes = await fetch(`/api/scan/plan?size=${size}`);
+        const planRes = await fetch(`/api/scan/plan?size=${size}`).catch(() => null);
+        if (!planRes) throw new Error(OFFLINE);
         if (planRes.status === 401) return onSignedOut();
-        if (!planRes.ok) throw new Error((await planRes.json()).error ?? 'Could not start the scan');
+        if (!planRes.ok) throw new Error(await errorOf(planRes, 'Could not start the scan.'));
         const plan: { ids: string[]; total: number } = await planRes.json();
         ids = plan.ids;
         setTotal(plan.total);
@@ -198,7 +205,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
 
   const failScan = (e: unknown) => {
     if (e instanceof SignedOut) return onSignedOut();
-    setError(e instanceof Error ? e.message : 'The scan stopped early');
+    setError(e instanceof Error ? e.message : 'The scan stopped early.');
     setPhase('idle');
     loadScan().then((s) => { if (s && s.next < s.ids.length) setSaved(s); });
   };
@@ -254,7 +261,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
       setPhase('idle');
       return;
     }
-    if (!got.length) throw new Error('No mail was read');
+    if (!got.length) throw new Error('No mail was read. Try again.');
     clearScan();
     setSaved(null);
     live.current = null;
@@ -294,7 +301,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
         <div className={`card ${styles.hero}`}>
           {phase === 'scanning' ? (
             <>
-              <h2 className="serif">Reading Your Mail</h2>
+              <h2 className="serif">Reading Your Mail…</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${progress.of > 1500 ? ` · about ${minutes} min left` : ''}` : `${status || 'Picking a sample'} · ${progress.done.toLocaleString()}`}
@@ -307,18 +314,18 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
                 </div>
               )}
             </>
+          ) : saved ? (
+            // A cut-off scan comes first; a new one would throw it away, so that only happens through Start Over.
+            <div>
+              <h2 className="serif">Scan Not Finished</h2>
+              <p className={styles.lede}>{saved.next.toLocaleString()} of {saved.ids.length.toLocaleString()} read. The rest takes {minutesWords(scanMinutes(saved.ids.length - saved.next))}.</p>
+              <div className={styles.pair}>
+                <button className="btn" onClick={() => setOverAsk(true)}>Start Over</button>
+                <button className="btn btnPrimary" onClick={resume}>Resume</button>
+              </div>
+            </div>
           ) : (
             <>
-              {saved && (
-                <div>
-                  <h2 className="serif">Scan Paused</h2>
-                  <p className={styles.lede}>{saved.next.toLocaleString()} of {saved.ids.length.toLocaleString()} read. Carrying on takes {minutesWords(scanMinutes(saved.ids.length - saved.next))}.</p>
-                  <div className={styles.sizes}>
-                    <button className="btn" onClick={() => setOverAsk(true)}>Start Over</button>
-                    <button className="btn btnPrimary" onClick={resume}>Resume</button>
-                  </div>
-                </div>
-              )}
               <div>
                 <h2 className="serif">Find Your Labels</h2>
                 <p className={styles.lede}>Nothing changes in Gmail.</p>
@@ -352,7 +359,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
                   <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
                   <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                 </button>
-                <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Keep ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
+                <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Pick ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
                 {isOpen && (
                   <div className={styles.panel}>
                     <div className={styles.actions}>
@@ -379,7 +386,8 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
             <span className={styles.bulk}>
               <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
               <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
-              <button className="btn btnGhost btnSmall" onClick={scan}>Rescan</button>
+              {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
+              {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
             </span>
           </div>
           <ul className={`card ${styles.list}`}>
@@ -393,19 +401,20 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
                     <span className={styles.text}><b>{nameOf(c)}</b><small>~{estimate(c).toLocaleString()} emails</small></span>
                     <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                   </button>
-                  <button className={styles.keep} aria-pressed={on} aria-label={`Keep ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
+                  <button className={styles.keep} aria-pressed={on} aria-label={`Pick ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
                   {isOpen && (
                     <div className={styles.panel}>
                       <p className="muted">{c.topSenders.join(' · ')}</p>
                       {draft?.key === c.key ? (
                         <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
                           <input className="field" autoFocus value={draft.value} maxLength={40} aria-label="Name" onChange={(e) => setDraft({ key: c.key, value: e.target.value })} />
-                          <button className="btn btnPrimary">Save</button>
+                          <button type="button" className="btn btnSmall" onClick={() => setDraft(null)}>Cancel</button>
+                          <button className="btn btnPrimary btnSmall">Save</button>
                         </form>
                       ) : (
                         <div className={styles.actions}>
                           <button className="btn btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
-                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>{c.count} Emails</button>
+                          <button className="btn btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>{c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                         </div>
                       )}
@@ -429,7 +438,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
       )}
 
       {cat && (
-        <Sheet title={`${nameOf(cat)} · ${cat.count}`} onClose={close}>
+        <Sheet title={`${nameOf(cat)} · ${cat.count.toLocaleString()}`} onClose={close}>
           <ul className={styles.emails}>
             {cat.ids.map((id) => {
               const m = byId.get(id)!;
@@ -451,7 +460,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
 
       {longAsk && (
         <Confirm
-          title="Scan This Much Mail?"
+          title="Scan All Your Mail?"
           body={`Reading ${longAsk.emails.toLocaleString()} emails takes ${minutesWords(scanMinutes(longAsk.emails))}. Keep this screen open until it finishes. Nothing changes in Gmail.`}
           action="Start Scan"
           onCancel={() => { longAsk.answer(false); setLongAsk(null); }}
@@ -469,7 +478,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
         />
       )}
       {packs && <Packs onClose={() => setPacks(false)} onPick={(d) => { setPacks(false); setForm(d); }} />}
-      {form && <CustomRule initial={form === 'new' ? null : form} onSave={saveCustomRule} onClose={() => setForm(null)} onSignedOut={onSignedOut} />}
+      {form && <CustomRule initial={form === 'new' ? null : form} editing={form !== 'new' && customs.some((c) => c.id === form.id)} onSave={saveCustomRule} onClose={() => setForm(null)} onSignedOut={onSignedOut} />}
     </section>
   );
 }

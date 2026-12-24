@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { ArrowIcon, CheckIcon, InfoIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { ArrowIcon, CheckIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { Info } from './Info';
 import { Label } from './Label';
 import { About, Help } from './Pages';
 import { Confirm } from './Confirm';
-import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, undoWords, without } from './labeling';
+import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, markToDelete, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { loadRules, type Run } from './rules';
 import { Sheet } from './Sheet';
@@ -33,6 +34,9 @@ const QUICK: { name: string; q: string }[] = [
   { name: 'Large', q: 'larger:5M' },
   { name: 'Attachments', q: 'has:attachment' },
 ];
+
+// Stands in for the Review search in `q`, since the real search changes whenever a label is made.
+const REVIEW = '\u0000review';
 
 // The tabs run in the order you'd use them the first time, and the day passes as you go: noon, sunset, then night.
 // Each tab's button in the bar takes a tint from its sky.
@@ -66,29 +70,24 @@ export function App() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('mail');
   const [kept, setKept] = useState(0);
+  const [reload, setReload] = useState(0); // bumps after Mark All, so whatever list is showing then is fetched again
   const [toast, setToast] = useState<{ text: string; run?: Run; busy?: boolean } | null>(null); // busy ones stay up until replaced
-  const [rev, setRev] = useState(0); // bumps after an undo from the toast or after labels are applied, so the other tabs look again
+  const [rev, setRev] = useState(0); // bumps after labels change (marked, applied, or undone), so every tab looks again
   const [ask, setAsk] = useState<{ title: string; body: string; action: string; tone?: 'berry'; go: () => void } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [fromList, setFromList] = useState(false); // opened from a label's email list, so the sheet gets a Back button to that list
+  const [dismiss, setDismiss] = useState(0); // bumps when an email opened from a list is closed with X, so the list closes too
   const [menu, setMenu] = useState(false);
   const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
-  const [hint, setHint] = useState<{ id: 'gmail' | 'ours'; x: number } | null>(null); // which key's explanation is open, and where its arrow points
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
+  const madeId = useRef(''); // To Delete's id once a mark has made it, before the label list has been fetched again
 
   useEffect(() => {
-    fetch('/api/me').then((r) => r.json()).then((j) => setMe(j.email));
+    // If the check itself fails (offline), show the sign-in screen rather than a blank page.
+    fetch('/api/me').then((r) => r.json()).then((j) => setMe(j.email ?? null)).catch(() => setMe(null));
     setKept(loadRules().length);
   }, []);
-
-  // Tapping anywhere else closes an open explanation.
-  useEffect(() => {
-    if (!hint) return;
-    const close = (e: PointerEvent) => { if (!(e.target as Element).closest('[data-info]')) setHint(null); };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [hint]);
 
   // A result message goes away on its own; a longer wait when it carries an Undo.
   useEffect(() => {
@@ -103,30 +102,41 @@ export function App() {
     const id = ++run.current;
     setBusy(true);
     setError('');
+    // A new view starts empty, so the old list and its count never sit under the new view's name.
+    if (!page) {
+      setMsgs([]);
+      setNext(undefined);
+    }
     const p = new URLSearchParams();
     if (query) p.set('q', query);
     if (label) p.set('label', label);
     if (page) p.set('page', page);
-    const res = await fetch(`/api/messages?${p}`);
+    const res = await fetch(`/api/messages?${p}`).catch(() => null);
     if (id !== run.current) return;
     setBusy(false);
+    if (!res) return setError(OFFLINE);
     if (res.status === 401) return setMe(null);
+    if (!res.ok) return setError(await errorOf(res, 'Could not load your mail.'));
     const j = await res.json();
-    if (!res.ok) return setError(j.error ?? 'Could not load your mail');
     setMsgs((old) => (page ? [...old, ...j.messages] : j.messages));
     setNext(j.nextPageToken);
     setEstimate(j.estimate);
   }, []);
 
-  // Counts change after labeling or undoing, so look again each time the Mail tab is opened.
+  // Counts change after labeling or undoing, so look again each time the Mail tab is opened or labels change.
   useEffect(() => {
     if (!me || tab !== 'mail') return;
-    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => setLabels(j.labels));
-  }, [me, tab]);
+    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => setLabels(j.labels)).catch(() => {});
+  }, [me, tab, rev]);
+
+  // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted. Its search is
+  // built from whichever labels exist now, so a label made while it's open (To Delete, say) is left out straight away.
+  const reviewQ = useMemo(() => without(labels.filter((l) => l.type === 'user' && l.name.startsWith(`${PARENT}/`)).map((l) => l.name)), [labels]);
+  const query = q === REVIEW ? reviewQ : q;
 
   useEffect(() => {
-    if (me) load(q, labelId);
-  }, [me, q, labelId, load]);
+    if (me) load(query, labelId);
+  }, [me, query, labelId, load, reload]);
 
   // A new tab starts at the top, under the forest, rather than wherever the last one was scrolled to.
   const go = (t: Tab) => {
@@ -152,40 +162,53 @@ export function App() {
     setOpen((cur) => (cur?.id !== m.id ? cur : d ?? { ...m, body: 'Could not load this email.' }));
   };
 
-  // Labeling is the only thing this app writes, and it can always be undone from the toast or the Label tab.
+  // Labeling is the only thing this app writes, and it can always be undone from the toast or the Apply tab.
+  // Returns whether anything was marked.
   const mark = async (ids: string[]) => {
+    // Emails that already had To Delete are left out, so undoing this never takes off a label an earlier run put on.
+    if (!ids.length) {
+      setToast({ text: 'Already marked To Delete' });
+      return false;
+    }
     setToast({ text: 'Marking…', busy: true });
     try {
       const run = await markToDelete(ids);
+      const toDeleteId = run.entries[0].labelId;
+      madeId.current = toDeleteId;
+      setOpen((cur) => (cur && ids.includes(cur.id) ? { ...cur, labelIds: [...cur.labelIds, toDeleteId] } : cur));
+      setRev((r) => r + 1);
       setToast({ text: `${ids.length.toLocaleString()} marked To Delete`, run });
+      return true;
     } catch (e) {
-      if (e instanceof SignedOut) return setMe(null);
-      setToast({ text: e instanceof Error ? e.message : 'Could not label' });
+      if (e instanceof SignedOut) setMe(null);
+      else setToast({ text: e instanceof Error ? e.message : 'Could not mark it.' });
+      return false;
     }
   };
 
-  const markAll = async () => {
+  const markAll = async (query: string) => {
     setToast({ text: 'Finding emails…', busy: true });
     try {
-      await mark(await gather(`(${q}) -label:"${TO_DELETE}"`));
+      if (await mark(await gather(`(${query}) -label:"${TO_DELETE}"`))) setReload((r) => r + 1);
     } catch (e) {
-      if (e instanceof SignedOut) return setMe(null);
-      setToast({ text: e instanceof Error ? e.message : 'Could not find emails' });
+      if (e instanceof SignedOut) setMe(null);
+      else setToast({ text: e instanceof Error ? e.message : 'Could not find the emails.' });
     }
   };
 
   // Marking and undoing both change your mail, so each asks first.
-  const askMarkAll = () => setAsk({ title: 'Mark To Delete?', body: `Adds the To Delete label to about ${estimate.toLocaleString()} emails. Nothing is deleted, and you can undo it.`, action: 'Mark To Delete', tone: 'berry', go: markAll });
-  const askUndo = (run: Run) => setAsk({ title: 'Undo This?', body: undoWords(run), action: 'Undo', go: () => undoToast(run) });
+  const askMarkAll = (query: string) => setAsk({ title: 'Mark All To Delete?', body: `Adds the To Delete label to about ${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}. Nothing is deleted, and you can undo it.`, action: 'Mark To Delete', tone: 'berry', go: () => markAll(query) });
+  const askUndo = (run: Run) => setAsk({ title: 'Undo This Run?', body: undoWords(run), action: 'Undo', go: () => undoToast(run) });
 
   const undoToast = async (run: Run) => {
     setToast({ text: 'Undoing…', busy: true });
     try {
       await undoRun(run);
       setRev((r) => r + 1);
-      setToast({ text: 'Undone' });
+      setToast({ text: undoneWords(run) });
     } catch (e) {
-      setToast({ text: e instanceof Error ? e.message : 'Could not undo' });
+      if (e instanceof SignedOut) setMe(null);
+      else setToast({ text: e instanceof Error ? e.message : 'Could not undo it.' });
     }
   };
 
@@ -217,17 +240,26 @@ export function App() {
   const weight = (l: Label) => (l.name === TO_DELETE ? Infinity : -(l.count ?? 0));
   const sorted = mine.filter((l) => l.name.startsWith('Cleanser/')).sort((a, b) => weight(a) - weight(b) || a.name.localeCompare(b.name));
   const userLabels = mine.filter((l) => l.name !== 'Cleanser' && !l.name.startsWith('Cleanser/')).sort((a, b) => a.name.localeCompare(b.name));
-  // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted.
-  const reviewQ = without(sorted.map((l) => l.name));
   const pick = (id: string) => { setQ(''); setTyped(''); setLabelId(id); };
-  const search = (query: string) => { setLabelId(''); setTyped(query); setQ(query); };
+  // A filter or the Review pile leaves the box empty, since their searches are long; a search sent from Labels shows its words.
+  const search = (text: string, show = false) => { setLabelId(''); setTyped(show ? text : ''); setQ(text); };
   const chip = (on: boolean) => `chip ${on ? 'chipOn' : ''}`;
-  const short = (name: string) => name.replace('Cleanser/', '');
+  const short = (name: string) => name.replace(`${PARENT}/`, '');
 
   // Says what the list is showing, so a pile, a filter, and a typed search all read the same way.
+  const viewLabel = labels.find((l) => l.id === labelId);
   const viewName = labelId
-    ? short(labels.find((l) => l.id === labelId)?.name ?? 'Label')
-    : !q ? 'All Mail' : q === reviewQ ? 'Review' : QUICK.find((c) => c.q === q)?.name ?? `“${q}”`;
+    ? short(viewLabel?.name ?? 'Label')
+    : !q ? 'All Mail' : q === REVIEW ? 'Review' : QUICK.find((c) => c.q === q)?.name ?? `“${q}”`;
+  // Mark All works on any search, and on this app's own piles, but not on To Delete itself or on your own labels.
+  const markQuery = labelId
+    ? viewLabel && viewLabel.name.startsWith(`${PARENT}/`) && viewLabel.name !== TO_DELETE ? `label:"${viewLabel.name}"` : ''
+    : query;
+  const toDeleteId = labels.find((l) => l.name === TO_DELETE)?.id ?? madeId.current;
+  const closeMail = () => {
+    setOpen(null);
+    if (fromList) setDismiss((d) => d + 1);
+  };
 
   const groups: { name: string; items: Msg[] }[] = [];
   for (const m of msgs) {
@@ -236,13 +268,6 @@ export function App() {
     else groups.push({ name: g, items: [m] });
   }
   const current = TABS.find((t) => t.id === tab)!;
-  // The small (i) beside a key's heading opens a one-line explanation under it.
-  const info = (id: 'gmail' | 'ours', text: string) => (
-    <span className={styles.infoWrap} data-info>
-      <button className={styles.info} aria-label="What is this?" aria-expanded={hint?.id === id} onClick={(e) => setHint(hint?.id === id ? null : { id, x: e.currentTarget.offsetLeft + 8 })}><InfoIcon /></button>
-      {hint?.id === id && <span className={styles.hint} style={{ '--arrow': `${hint.x}px` } as React.CSSProperties} role="note">{text}</span>}
-    </span>
-  );
 
   return (
     <main className={styles.page}>
@@ -253,7 +278,7 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort rev={rev} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query); go('mail'); }} />
+        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { search(query, true); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
         <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} />
@@ -265,7 +290,7 @@ export function App() {
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
         </form>
 
-        <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Gmail Defaults{info('gmail', 'Gmail\u2019s built-in tabs and filters.')}</h3>
+        <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Quick Filters<Info text="Common Gmail searches, like Unread or Promotions." /></h3>
         <div className={styles.chips}>
           {QUICK.map((c) => (
             <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => search(c.q)}>{c.name}</button>
@@ -274,9 +299,9 @@ export function App() {
 
         {sorted.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Email Cleanser Labels{info('ours', 'Labels this app added to your mail.')}</h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Email Cleanser Labels<Info text="Labels this app added to your mail. Review is mail with none of them yet." /></h3>
             <div className={styles.piles}>
-              <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
+              <button className={`${styles.pile} ${!labelId && q === REVIEW ? styles.pileOn : ''}`} onClick={() => search(REVIEW)}>
                 <Blaze name="Review" size={12} />
                 <span className={styles.pileText}><b>Review</b><small>Not sorted yet</small></span>
               </button>
@@ -307,10 +332,10 @@ export function App() {
             <b className="serif">{viewName}</b>
             <span>{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}`}</span>
           </span>
-          {q && !labelId && estimate > 0 && <button className="btn btnBerry btnSmall" onClick={askMarkAll}>Mark All To Delete</button>}
+          {markQuery && estimate > 0 && !busy && <button className="btn btnBerry btnSmall" onClick={() => askMarkAll(markQuery)}>Mark All To Delete</button>}
         </div>
 
-        {!busy && !error && msgs.length === 0 && <p className={styles.none}>Nothing here.</p>}
+        {!busy && !error && msgs.length === 0 && <p className={styles.none}>No emails here.</p>}
         {groups.map((g, gi) => (
           <section key={`${gi}-${g.name}`} className={styles.group}>
             <h3 className="eyebrow">{g.name}</h3>
@@ -330,7 +355,7 @@ export function App() {
             </ul>
           </section>
         ))}
-        {next && <button className={`btn btnWide ${styles.more}`} disabled={busy} onClick={() => load(q, labelId, next)}>{busy ? 'Loading…' : 'Load More'}</button>}
+        {next && <button className={`btn btnWide ${styles.more}`} disabled={busy} onClick={() => load(query, labelId, next)}>{busy ? 'Loading…' : 'Load More'}</button>}
       </div>
 
       <nav className={styles.nav}>
@@ -346,7 +371,14 @@ export function App() {
       </nav>
 
       {open && (
-        <Sheet title={open.fromName} onClose={() => setOpen(null)} onBack={fromList ? () => setOpen(null) : undefined} actions={<button className="btn btnBerry btnSmall" onClick={() => mark([open.id])}>Mark To Delete</button>}>
+        <Sheet
+          title={open.fromName}
+          onClose={closeMail}
+          onBack={fromList ? () => setOpen(null) : undefined}
+          actions={toDeleteId && open.labelIds.includes(toDeleteId)
+            ? <button className="btn btnBerry btnSmall" disabled>Marked</button>
+            : <button className="btn btnBerry btnSmall" onClick={() => mark([open.id])}>Mark To Delete</button>}
+        >
           <h3 className={`serif ${styles.mailSubject}`}>{open.subject || '(No Subject)'}</h3>
           <p className="muted">{open.fromAddress} · {new Date(open.date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</p>
           <pre className={styles.body}>{open.body}</pre>

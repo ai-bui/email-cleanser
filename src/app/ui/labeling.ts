@@ -10,18 +10,28 @@ export class SignedOut extends Error {}
 
 export const labelNameFor = (category: string) => `${PARENT}/${category.replace(/\//g, '-').slice(0, 100)}`;
 
+export const OFFLINE = 'Lost the connection. Check your internet, then try again.';
+
+/** The error a failed response carries, or a plain one when the server sent back a page instead of JSON. */
+export async function errorOf(res: Response, fallback = 'Something went wrong. Try again.'): Promise<string> {
+  const j = await res.json().catch(() => null);
+  return typeof j?.error === 'string' ? j.error : fallback;
+}
+
 async function call<T>(url: string, body?: unknown): Promise<T> {
   // Gmail's speed limit clears in a few seconds, so wait quietly and try again; the screen already shows it working.
-  let res: Response;
+  // A dropped connection or a server hiccup gets a couple of quick retries too, since a long apply shouldn't die on one.
+  let res: Response | null = null;
   for (let attempt = 0; ; attempt++) {
-    res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    if (res.status !== 429 || attempt >= 5) break;
-    await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+    res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined).catch(() => null);
+    const retry = res === null || res.status >= 500 ? attempt < 2 : res.status === 429 && attempt < 5;
+    if (!retry) break;
+    await new Promise((r) => setTimeout(r, (res?.status === 429 ? 3000 : 1500) * (attempt + 1)));
   }
+  if (!res) throw new Error(OFFLINE);
   if (res.status === 401) throw new SignedOut();
-  const j = await res.json();
-  if (!res.ok) throw new Error(j.error ?? 'Something went wrong');
-  return j as T;
+  if (!res.ok) throw new Error(await errorOf(res));
+  return (await res.json()) as T;
 }
 
 /** A Gmail search that leaves out every Cleanser label that exists. Listed one by one, so it never depends on how Gmail treats nested labels. */
@@ -73,11 +83,16 @@ export async function addLabel(what: string, labelName: string, ids: string[], o
 
 export const markToDelete = (ids: string[]) => addLabel('Marked To Delete', TO_DELETE, ids);
 
+const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emails'}`;
+
 /** What an undo would do, in words, for the "are you sure" screen. */
-export const undoWords = (run: Run) =>
-  run.removed
-    ? `Puts the label back on ${countOf(run).toLocaleString()} emails.`
-    : `Takes the label off ${countOf(run).toLocaleString()} emails. Nothing is deleted.`;
+export const undoWords = (run: Run) => {
+  const label = run.entries.length > 1 ? 'labels' : 'label';
+  return run.removed ? `Puts the ${label} back on ${emails(countOf(run))}.` : `Takes the ${label} off ${emails(countOf(run))}. Nothing is deleted.`;
+};
+
+/** What an undo did, for the message afterwards. Both Undo buttons say the same thing. */
+export const undoneWords = (run: Run) => `${countOf(run).toLocaleString()} ${run.removed ? 'labeled again' : 'unlabeled'}`;
 
 export async function undoRun(run: Run, onProgress?: (done: number) => void) {
   let done = 0;

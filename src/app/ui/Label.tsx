@@ -7,7 +7,7 @@ import { CheckIcon, ChevronIcon } from './icons';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
 import { useKeepAwake } from './useKeepAwake';
-import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, without } from './labeling';
+import { PARENT, SignedOut, TO_DELETE, change, cleanserLabels, ensure, gather, labelNameFor, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
 import { clearJob, countOf, dropRun, loadJob, loadRuns, loadRules, pushRun, saveJob, saveRules, type Job, type Run, type SavedRule } from './rules';
 import styles from './Label.module.css';
@@ -97,10 +97,16 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       const ordered = [...rules].sort((a, b) => rankOf(a.key) - rankOf(b.key));
       for (const r of ordered) {
         setStatus(r.name);
-        const found = await gather(`(${r.q}) ${base}`);
+        const labelName = labelNameFor(r.name);
+        // Mail that already wears this label is left out even when not skipping, so undoing this run never takes off
+        // a label an earlier run put on. Only a label that exists is named, so the search never depends on a missing one.
+        const found = await gather(`(${r.q}) ${base}${existing.includes(labelName) ? ` -label:"${labelName}"` : ''}`);
         const ids = found.filter((id) => !claimed.has(id));
         ids.forEach((id) => claimed.add(id));
-        groups.push({ key: r.key, name: r.name, labelName: labelNameFor(r.name), ids });
+        // Two picks with the same name (a renamed suggestion and your own label, say) fill one Gmail label, so they share a row.
+        const same = groups.find((g) => g.labelName === labelName);
+        if (same) same.ids.push(...ids);
+        else groups.push({ key: r.key, name: r.name, labelName, ids });
       }
       setPlan({ groups });
       setPhase('ready');
@@ -185,7 +191,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     try {
       await undoRun(run, (k) => setFraction(k / countOf(run)));
       setRuns(loadRuns());
-      onToast(`${n(countOf(run))} ${run.removed ? 'labeled again' : 'unlabeled'}`);
+      onToast(undoneWords(run));
       setPhase('idle');
       refreshLabels();
     } catch (e) {
@@ -197,6 +203,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     dropRun(run.at);
     setRuns(loadRuns());
   };
+
+  const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
+  const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
 
   // The "are you sure" screens for undoing a run and for taking a label off every email.
   const asks = (
@@ -215,7 +224,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {forgetAsk && (
         <Confirm
           title="Clear From History?"
-          body={`Removes this run from your history, so you can no longer undo it. Your mail stays as it is.`}
+          body="Removes this run from your history, so you can no longer undo it. Your mail stays as it is."
           action="Clear"
           tone="berry"
           onCancel={() => setForgetAsk(null)}
@@ -224,9 +233,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       )}
       {applyAsk && plan && (
         <Confirm
-          title="Apply This Many Labels?"
-          body={`Labeling ${plan.groups.reduce((s, g) => s + g.ids.length, 0).toLocaleString()} emails takes ${minutesWords(applyMinutes(plan.groups.reduce((s, g) => s + g.ids.length, 0)))}. Keep this screen open until it finishes. Nothing is deleted, and you can undo it.`}
-          action="Apply"
+          title="Apply Labels?"
+          body={`Labeling ${n(planTotal)} emails takes ${minutesWords(applyMinutes(planTotal))}. Keep this screen open until it finishes. Nothing is deleted, and you can undo it.`}
+          action="Apply Labels"
           onCancel={() => setApplyAsk(false)}
           onConfirm={() => { setApplyAsk(false); apply(); }}
         />
@@ -244,15 +253,18 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
     </>
   );
 
-  const busy = phase === 'finding' || phase === 'applying' || phase === 'undoing' || phase === 'removing';
-  const planTotal = plan ? plan.groups.reduce((s, g) => s + g.ids.length, 0) : 0;
+  const interrupted = job && <Interrupted job={job} runs={runs} onResume={() => runJob(job)} onDiscard={() => setDiscardAsk(true)} />;
 
   if (!rules.length && phase === 'idle') {
     return (
-      <section className={styles.empty}>
-        <h2 className="serif">Nothing Picked Yet</h2>
-        <p>Pick a label first.</p>
-        <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
+      <section>
+        {interrupted}
+        <div className={styles.empty}>
+          <h2 className="serif">Nothing Picked Yet</h2>
+          <p>Pick labels on the Labels tab, then apply them here.</p>
+          <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
+        </div>
+        {error && <p className="error">{error}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
         <OnMail labels={onMail} onRemove={setRemoveAsk} />
         {asks}
@@ -262,7 +274,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
   return (
     <section>
-      {job && !plan && !busy && <Interrupted job={job} runs={runs} onResume={() => runJob(job)} onDiscard={() => setDiscardAsk(true)} />}
+      {!plan && !busy && interrupted}
       {!plan && !busy && !job && (
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
@@ -288,7 +300,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {plan && phase === 'ready' && (
         <div className={`card ${styles.card}`}>
           <p className={`serif ${styles.total}`}>{n(planTotal)} <span>emails to label</span></p>
-          <p className={styles.small}>Nothing has changed in Gmail yet. Applying takes {minutesWords(applyMinutes(planTotal))}.</p>
+          <p className={styles.small}>{planTotal ? `Nothing has changed in Gmail yet. Applying takes ${minutesWords(applyMinutes(planTotal))}.` : 'Nothing new to label. The matching mail already has a label.'}</p>
           <ul className={styles.rows}>
             {plan.groups.map((g) => (
               <li key={g.key}><Blaze name={g.name} /><span>{g.name}</span><b>{n(g.ids.length)}</b></li>
@@ -316,8 +328,8 @@ function Interrupted({ job, runs, onResume, onDiscard }: { job: Job; runs: Run[]
   const left = total - (done ? countOf(done) : 0);
   return (
     <div className={`card ${styles.card}`}>
-      <h2 className="serif">Apply Paused</h2>
-      <p className={styles.small}>{n(total - left)} of {n(total)} emails labeled. Carrying on takes {minutesWords(applyMinutes(left))}.</p>
+      <h2 className="serif">Apply Not Finished</h2>
+      <p className={styles.small}>{n(total - left)} of {n(total)} emails labeled. The rest takes {minutesWords(applyMinutes(left))}.</p>
       <div className={styles.actions}>
         <button className="btn" onClick={onDiscard}>Discard</button>
         <button className="btn btnPrimary" onClick={onResume}>Resume</button>

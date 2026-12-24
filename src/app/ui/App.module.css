@@ -25,14 +25,6 @@
 /* The small key above each row of filters. */
 .key { position: relative; display: flex; align-items: center; gap: 4px; }
 .chips + .key, .piles + .key { margin-top: 8px; }
-.infoWrap { display: grid; }
-.info { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--faint); }
-.info svg { width: 16px; height: 16px; }
-.info[aria-expanded='true'] { color: var(--spruce); }
-/* A small bubble that comes out of the (i): one line, with a notch pointing back at it. */
-.hint { position: absolute; z-index: 6; top: calc(100% + 8px); left: 0; width: max-content; max-width: 100%; padding: 7px 11px; border-radius: 10px; background: var(--spruce-deep); color: #fffdf5; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; line-height: 1.35; box-shadow: 0 6px 18px rgba(10, 28, 23, 0.25); animation: pop 0.14s ease-out; }
-.hint::before { content: ''; position: absolute; top: -4px; left: calc(var(--arrow, 12px) - 5px); width: 9px; height: 9px; background: var(--spruce-deep); transform: rotate(45deg); border-radius: 2px; }
-@keyframes pop { from { opacity: 0; transform: translateY(-3px); } }
 
 /* The groups this app made, as cards of one fixed size: color mark, name on one line, count under it. */
 .piles { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 14px; padding: 2px 16px 6px; scrollbar-width: none; }

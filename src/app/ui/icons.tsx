@@ -4,10 +4,6 @@ const base = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke
 export const MailIcon = () => (
   <svg {...base}><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7.5 12 13l8-5.5" /></svg>
 );
-/** Three stacked piles, for the screen where mail is grouped. */
-export const CategoriesIcon = () => (
-  <svg {...base}><path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5Z" /><path d="m3.5 12 8.5 4.5 8.5-4.5" /><path d="m3.5 16 8.5 4.5 8.5-4.5" /></svg>
-);
 export const TagIcon = () => (
   <svg {...base}><path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1.06.44l7.3 7.3a1.5 1.5 0 0 1 0 2.12l-6.7 6.7a1.5 1.5 0 0 1-2.12 0l-7.3-7.3a1.5 1.5 0 0 1-.44-1.06Z" /><circle cx="8.2" cy="8.2" r="1.2" /></svg>
 );

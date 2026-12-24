@@ -18,10 +18,10 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Apply Labels</b>
-          <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any run with one tap.</p>
+          <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any recent run from the same tab.</p>
         </li>
       </ol>
-      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> Mark junk with the To Delete label, then delete it all in Gmail when you are ready. This app never deletes anything.</span></p>
+      <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> On the Mail tab, mark junk To Delete, then delete it yourself in Gmail when you&rsquo;re ready. This app never deletes anything.</span></p>
     </Sheet>
   );
 }

@@ -1,10 +1,13 @@
 .label { display: block; margin: 0 2px 6px; }
-.modes { display: flex; gap: 6px; margin: 16px 0 12px; }
+.condHead { margin-top: 18px; }
+.modes { display: flex; gap: 6px; margin: 0 0 10px; }
 .conds { display: grid; gap: 8px; margin-bottom: 8px; }
 .conds li { display: flex; gap: 8px; }
 .select { flex: none; height: 46px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 10px; background: var(--card); font-weight: 500; }
 .x { flex: none; width: 46px; height: 46px; border-radius: 12px; border: 0; background: var(--mist); color: var(--muted); display: grid; place-items: center; padding: 0; }
-.foot { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; }
+/* Two equal buttons, like every confirm screen: the lesser one on the left, the main one on the right. */
+.foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+.why { margin: 8px 2px 0; text-align: right; }
 .peek { margin-top: 16px; }
 .peek h3 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
 .peek li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); }

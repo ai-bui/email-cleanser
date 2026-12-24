@@ -2,8 +2,10 @@
 .hero h2 { font-size: 23px; font-weight: 600; }
 .lede { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
 .sizes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 
-.head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 2px 6px; }
+/* Wraps rather than squeezes when a narrow phone can't fit the heading and its buttons on one line. */
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 8px; min-height: 34px; margin: 0 2px 6px; }
 .key { position: relative; display: flex; align-items: center; gap: 4px; }
 .read { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 22px; }
@@ -18,14 +20,13 @@
 .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .text small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.count { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .chev { flex: none; color: var(--faint); display: grid; padding-right: 4px; transition: transform 0.2s; }
 .chevOpen { transform: rotate(90deg); }
-.bulk { display: flex; align-items: center; flex: none; }
+.bulk { display: flex; align-items: center; flex: none; margin-left: auto; }
 .head h3 { white-space: nowrap; }
 /* The opened-up part of a row sits under it, indented to line up with the name. */
 .panel { flex: 0 0 100%; padding: 0 14px 14px 40px; }
-.panel .muted { margin: 0 0 10px; }
+.panel :global(.muted) { margin: 0 0 10px; }
 .panel .actions { margin: 0; grid-template-columns: repeat(3, auto); justify-content: start; }
 .keep { flex: none; width: 52px; align-self: stretch; display: grid; place-items: center; background: none; border: 0; padding: 0; }
 .keep span { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; transition: background 0.15s, border-color 0.15s, transform 0.1s; }
@@ -38,10 +39,10 @@
 .next b { font-weight: 600; }
 .next :global(.btnPrimary) { background: var(--lichen-strong); border-color: var(--lichen-strong); color: var(--spruce-deep); }
 
-.big { font-size: 30px; font-weight: 600; margin: 0; }
-.big span { font-family: var(--sans), system-ui, sans-serif; font-size: 15px; color: var(--muted); font-weight: 500; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 0; }
-.rename { display: flex; gap: 8px; margin-top: 14px; }
+/* The name gets the whole width; Cancel and Save share the row under it. */
+.rename { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rename input { grid-column: 1 / -1; }
 .remove { color: var(--berry); }
 
 .emails li { border-bottom: 1px solid var(--line); }
