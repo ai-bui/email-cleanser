@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { ArrowIcon, CheckIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { ArrowIcon, CheckIcon, MailIcon, PlusIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { cleanName } from '@/lib/customRule';
 import { Info } from './Info';
 import { Label } from './Label';
 import { About, Help } from './Pages';
 import { Confirm } from './Confirm';
-import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, moveTo, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
+import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, labelNameFor, moveTo, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
-import { loadRules, type Run, type UndoEntry } from './rules';
+import { setAccount } from './account';
+import { countOf, type Run, type UndoEntry } from './rules';
 import { Sheet, sheetPops } from './Sheet';
 import { Sort } from './Sort';
 import { Toast } from './Toast';
@@ -88,12 +90,24 @@ export function App() {
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
   const madeId = useRef(''); // To Delete's id once a mark has made it, before the label list has been fetched again
+  const [expired, setExpired] = useState(false); // signed out by Google rather than by Sign Out, so the sign-in screen says why
+  const [labelsIn, setLabelsIn] = useState(false); // the label list has arrived, so an empty one really means no labels yet
+  const [newName, setNewName] = useState<string | null>(null); // the name being typed for a new label in the label list
 
   useEffect(() => {
     // If the check itself fails (offline), show the sign-in screen rather than a blank page.
     fetch('/api/me').then((r) => r.json()).then((j) => setMe(j.email ?? null)).catch(() => setMe(null));
-    setKept(loadRules().length);
   }, []);
+
+  // Sign-in runs out every week while the app is in Google's testing mode, which can happen mid-task.
+  const expire = useCallback(() => {
+    setExpired(true);
+    setMe(null);
+  }, []);
+
+  // Set while rendering, not in an effect: the tabs read their saved picks and runs in their own first effects, which
+  // run before this component's.
+  if (me) setAccount(me);
 
   // A result message goes away on its own; a longer wait when it carries an Undo.
   useEffect(() => {
@@ -121,18 +135,18 @@ export function App() {
     if (id !== run.current) return;
     setBusy(false);
     if (!res) return setError(OFFLINE);
-    if (res.status === 401) return setMe(null);
+    if (res.status === 401) return expire();
     if (!res.ok) return setError(await errorOf(res, 'Could not load your mail.'));
     const j = await res.json();
     setMsgs((old) => (page ? [...old, ...j.messages] : j.messages));
     setNext(j.nextPageToken);
     setEstimate(j.estimate);
-  }, []);
+  }, [expire]);
 
   // Counts change after labeling or undoing, so look again each time the Mail tab is opened or labels change.
   useEffect(() => {
     if (!me || tab !== 'mail') return;
-    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => setLabels(j.labels)).catch(() => {});
+    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => { setLabels(j.labels); setLabelsIn(true); }).catch(() => {});
   }, [me, tab, rev]);
 
   // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted. Its search is
@@ -207,7 +221,7 @@ export function App() {
       setRev((r) => r + 1);
       setToast({ text: `Labeled ${nameOfLabel(labelName)}`, run });
     } catch (e) {
-      if (e instanceof SignedOut) setMe(null);
+      if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not label it.' });
     }
   };
@@ -226,7 +240,7 @@ export function App() {
       setReload((r) => r + 1);
       setToast({ text: `${ids.length.toLocaleString()} labeled ${nameOfLabel(labelName)}`, run });
     } catch (e) {
-      if (e instanceof SignedOut) setMe(null);
+      if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not label them.' });
     }
   };
@@ -245,7 +259,7 @@ export function App() {
       setRev((r) => r + 1);
       setToast({ text: 'Label removed', run });
     } catch (e) {
-      if (e instanceof SignedOut) setMe(null);
+      if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not remove it.' });
     }
   };
@@ -262,7 +276,7 @@ export function App() {
       const count = new Set(old.flatMap((o) => o.ids)).size;
       setToast({ text: `${count.toLocaleString()} unlabeled`, run });
     } catch (e) {
-      if (e instanceof SignedOut) setMe(null);
+      if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not remove them.' });
     }
   };
@@ -297,17 +311,22 @@ export function App() {
     });
   };
 
+  // A half-typed new label name doesn't carry over to the next time the list opens.
+  useEffect(() => { if (!picking) setNewName(null); }, [picking]);
+
   // Undoing changes your mail, so it asks first.
   const askUndo = (run: Run) => setAsk({ title: 'Undo This Run?', body: undoWords(run), action: 'Undo', go: () => undoToast(run) });
 
   const undoToast = async (run: Run) => {
     setToast({ text: 'Undoing…', busy: true });
+    // A big apply takes a while to undo, so the message counts up rather than sitting still.
+    const total = countOf(run);
     try {
-      await undoRun(run);
+      await undoRun(run, (k) => { if (total > 1000) setToast({ text: `Undoing… ${Math.round((k / total) * 100)}%`, busy: true }); });
       setRev((r) => r + 1);
       setToast({ text: undoneWords(run) });
     } catch (e) {
-      if (e instanceof SignedOut) setMe(null);
+      if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not undo it.' });
     }
   };
@@ -329,6 +348,7 @@ export function App() {
             <li><UndoIcon /><span><b>Undo Any Run</b><small>Your recent runs, one tap each.</small></span></li>
           </ul>
           {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
+          {!err && expired && <p className={styles.expired}>Your sign-in ran out. Sign in again to pick up where you left off.</p>}
           <a className="btn btnPrimary btnWide" href="/api/auth/google">Sign in with Google</a>
         </div>
       </main>
@@ -381,10 +401,10 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { leaveTo('sort'); search(query, true); go('mail'); }} />
+        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={expire} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { leaveTo('sort'); search(query, true); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
-        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} onSearch={(query) => { leaveTo('label'); search(query, true); go('mail'); }} />
+        <Label active={tab === 'label'} rev={rev} onSignedOut={expire} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} onSearch={(query) => { leaveTo('label'); search(query, true); go('mail'); }} />
       </div>
 
       <div hidden={tab !== 'mail'}>
@@ -392,6 +412,14 @@ export function App() {
           <SearchIcon />
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
         </form>
+
+        {/* Mail is the first tab but the last step, so someone new is pointed to where sorting starts. */}
+        {labelsIn && !mine.some((l) => isOurs(l.name)) && (
+          <div className={`card ${styles.start}`}>
+            <span><b className="serif">Start With a Scan</b><small>Scan a sample on the Labels tab, and the app suggests labels for your mail.</small></span>
+            <button className="btn btnPrimary btnSmall" onClick={() => go('sort')}>Go To Labels</button>
+          </div>
+        )}
 
         <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Quick Filters<Info text="Common Gmail searches, like Unread or Promotions." /></h3>
         <div className={styles.chips}>
@@ -508,11 +536,20 @@ export function App() {
               );
             })}
           </ul>
+          {/* A label made here, so a search can be labeled without first writing it up on the Labels tab. */}
+          {newName === null ? (
+            <button className={`btn btnSoft btnWide ${styles.pickRemove}`} onClick={() => setNewName('')}><PlusIcon /> New Label</button>
+          ) : (
+            <form className={styles.newLabel} onSubmit={(e) => { e.preventDefault(); if (cleanName(newName)) pickLabel(labelNameFor(cleanName(newName))); }}>
+              <input className="field" autoFocus value={newName} maxLength={40} placeholder="School" aria-label="New Label Name" onChange={(e) => setNewName(e.target.value)} />
+              <button type="button" className="btn" onClick={() => setNewName(null)}>Cancel</button>
+              <button className="btn btnPrimary" disabled={!cleanName(newName)}>{picking.kind === 'one' ? 'Label' : 'Label All'}</button>
+            </form>
+          )}
           {/* Taking the label off without putting another on: for one email only when it has one of ours. */}
           {(picking.kind === 'all' || openLabel) && (
             <button className={`btn btnBerry btnWide ${styles.pickRemove}`} onClick={pickRemove}>{picking.kind === 'one' ? 'Remove Label' : 'Remove Labels From These'}</button>
           )}
-          {pickable.length === 1 && <p className={`muted ${styles.pickNote}`}>Other labels show here once you apply some from the Labels tab.</p>}
           <p className={`muted ${styles.pickNote}`}>Replaces the label it has from this app, if any. Your own Gmail labels stay. Nothing is deleted, and you can undo it.</p>
         </Sheet>
       )}

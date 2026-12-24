@@ -14,7 +14,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Pick Labels</b>
-          <p>Pick the suggestions you like. You can also make your own labels and preview which emails each one would match.</p>
+          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, see the emails it found, or search all your mail for it. To Delete shows the exact Gmail search it uses. You can also make your own labels, or start from a Starter Pack.</p>
         </li>
         <li>
           <b>Apply Labels</b>
@@ -22,15 +22,15 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Label From the Mail Tab</b>
-          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included. It replaces the label it had from this app. Remove Label in the same list takes it off instead. You can undo either.</p>
+          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included, or a new one you name. It replaces the label it had from this app. Remove Label in the same list takes it off instead. You can undo either.</p>
         </li>
         <li>
           <b>Label New Mail</b>
           <p>Check Label New Mail Too before applying, and the app makes a Gmail filter for each label. New mail gets the label as it arrives, even with this app closed. The filters are listed under Filters Created From This App.</p>
         </li>
         <li>
-          <b>Remove Labels and Filters</b>
-          <p>On the Apply tab, Remove under Labels From This App deletes that label from Gmail, takes it off every email, and removes its filter. Remove under Your Labels In Gmail takes your label off every email but keeps it in Gmail&rsquo;s list. Both can be undone, and your emails always stay. Remove under Filters Created From This App stops new mail getting that label; emails that already have it keep it.</p>
+          <b>Manage Labels and Filters</b>
+          <p>The Apply tab also lists every label and filter this app made, and your own Gmail labels. Remove under Labels From This App deletes that label from Gmail, takes it off every email, and removes its filter. Remove under Your Labels In Gmail takes your label off every email but keeps it in Gmail&rsquo;s list. Both can be undone, and your emails always stay. Remove under Filters Created From This App stops new mail getting that label; emails that already have it keep it.</p>
         </li>
       </ol>
       <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> This app never deletes anything. To clean up, open a label in Gmail and delete its emails there.</span></p>
@@ -46,7 +46,7 @@ export function About({ onClose }: { onClose: () => void }) {
         <h3 className="eyebrow">Your Mail</h3>
         <p>It adds, removes, and deletes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
-        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser. Nothing is stored on a server.</p>
+        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
       </div>
     </Sheet>
   );

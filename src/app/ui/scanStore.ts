@@ -1,6 +1,7 @@
 import type { MessageSummary } from '@/lib/gmail';
 import type { JunkOptions } from '@/lib/categorize';
 import type { Grouping } from '@/lib/group';
+import { mine } from './account';
 
 // A scan in progress, kept in the browser's database (IndexedDB) because thousands of emails are too big for the
 // small storage the rest of the app uses. It lets a scan that was cut off carry on instead of starting over.
@@ -38,20 +39,32 @@ async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRe
 export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping; unlabeled?: boolean; toDelete?: JunkOptions | null };
 const WEEK = 7 * DAY;
 
-export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, 'result'));
+// Each account keeps its own scans. One saved before that split had no address on it, so the first account to look
+// takes it over.
+async function claim<T>(key: string): Promise<T | null> {
+  const own = await run<T | undefined>('readonly', (st) => st.get(mine(key)));
+  if (own) return own;
+  const old = await run<T | undefined>('readonly', (st) => st.get(key));
+  if (!old) return null;
+  await run('readwrite', (st) => st.put(old, mine(key)));
+  await run('readwrite', (st) => st.delete(key));
+  return old;
+}
+
+export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, mine('result')));
 export async function loadResult(): Promise<SavedResult | null> {
-  const r = (await run<SavedResult | undefined>('readonly', (st) => st.get('result'))) ?? null;
+  const r = await claim<SavedResult>('result');
   if (r && Date.now() - r.savedAt > WEEK) {
-    run('readwrite', (st) => st.delete('result'));
+    run('readwrite', (st) => st.delete(mine('result')));
     return null;
   }
   return r;
 }
 
-export const saveScan = (s: Omit<SavedScan, 'savedAt'>) => run('readwrite', (st) => st.put({ ...s, savedAt: Date.now() }, 'current'));
-export const clearScan = () => run('readwrite', (st) => st.delete('current'));
+export const saveScan = (s: Omit<SavedScan, 'savedAt'>) => run('readwrite', (st) => st.put({ ...s, savedAt: Date.now() }, mine('current')));
+export const clearScan = () => run('readwrite', (st) => st.delete(mine('current')));
 export async function loadScan(): Promise<SavedScan | null> {
-  const s = (await run<SavedScan | undefined>('readonly', (st) => st.get('current'))) ?? null;
+  const s = await claim<SavedScan>('current');
   if (s && Date.now() - s.savedAt > DAY) {
     clearScan();
     return null;

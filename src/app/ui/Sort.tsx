@@ -19,7 +19,7 @@ import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadResult, loadScan, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
-import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, saveSetting, loadCustom, loadFlag, loadNames, loadRules, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
+import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, saveSetting, loadCustom, loadFlag, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
@@ -59,6 +59,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
   const [grouping, setGrouping] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle'); // Claude gathering senders into groups
+  const [scannedAt, setScannedAt] = useState(0); // when the suggestions on screen were made
+  const [appliedAt, setAppliedAt] = useState(0); // the newest apply, which may have labeled what they suggest
+  const [deleteAsk, setDeleteAsk] = useState<CustomDef | null>(null);
   useKeepAwake(phase === 'scanning');
   const stop = useRef(false);
   const pause = useRef(false);
@@ -89,7 +92,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   }, [phase]);
 
   // Applying labels clears the picks, so look again when told something changed elsewhere.
-  useEffect(() => { if (rev) setRules(loadRules()); }, [rev]);
+  useEffect(() => {
+    setAppliedAt(Math.max(0, ...loadRuns().filter((r) => !r.removed && r.what === 'Applied Labels').map((r) => r.at)));
+    if (rev) setRules(loadRules());
+  }, [rev]);
 
   // Closing an email opened from a label's list with X closes the list as well; Back is the way to return to it.
   useEffect(() => { if (dismiss) setOpen(null); }, [dismiss]);
@@ -181,6 +187,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       setJunkShown(r.toDelete ?? null);
       setResult(propose(r.got, undefined, r.groups ? groupOf(r.groups) : {}, junk.current));
       setGrouping(r.groups ? 'done' : 'idle');
+      setScannedAt(r.savedAt);
       return true;
     });
 
@@ -323,6 +330,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setSaved(null);
     live.current = null;
     setSample(got);
+    setScannedAt(Date.now());
     setResult(propose(got, undefined, {}, junk.current));
     setPhase('done');
     group(got, all, unlabeled);
@@ -435,11 +443,19 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                     title="Unread Only"
                     note={junkOpts.unreadOnly ? 'Mail you opened stays in its topic label' : 'Opened mail can go in To Delete too'}
                   />
-                  <p className={styles.lede}>{toDeleteRule(junkOpts).words}</p>
+                  <DeleteSearch opts={junkOpts} onSearch={onSearch} />
                 </div>
               )}
               <p className={styles.lede}>{size ? `Takes ${minutesWords(scanMinutes(size))}.` : 'Takes a few minutes. You\'ll see the exact time first.'}</p>
-              <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
+              {/* Opened again with Rescan, so there's a way back to the suggestions without scanning. */}
+              {result ? (
+                <div className={styles.pair}>
+                  <button className="btn" onClick={() => setPhase('done')}>Cancel</button>
+                  <button className="btn btnPrimary" onClick={scan}>Scan Sample</button>
+                </div>
+              ) : (
+                <button className="btn btnPrimary btnWide" onClick={scan}>Scan Sample</button>
+              )}
             </>
           )}
         </div>
@@ -471,7 +487,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                     <div className={styles.actions}>
                       <button className="btn btnSoft btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
                       <button className="btn btnSoft btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
-                      <button className="btn btnBerry btnSmall" onClick={() => removeCustom(d)}>Remove</button>
+                      <button className="btn btnBerry btnSmall" onClick={() => setDeleteAsk(d)}>Delete</button>
                     </div>
                   </div>
                 )}
@@ -495,6 +511,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             </span>
           </div>
           {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.</p>}
+          {/* An apply since this scan has labeled some of what's suggested, so the shares here are out of date. */}
+          {appliedAt > scannedAt && phase === 'done' && <p className={`muted ${styles.unfit}`}>You&rsquo;ve applied labels since this scan. Rescan to see what&rsquo;s left.</p>}
           <ul className={`card ${styles.list}`}>
             {cats.map((c) => {
               const on = keptKey(c.key);
@@ -511,7 +529,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                     <div className={styles.panel}>
                       {/* A group lists its companies, each a search of its own, so one can still be looked at (or labeled) alone. */}
                       {/* To Delete says what's in it, so you know why each email landed there before picking it. */}
-                      {c.kind === 'delete' && junkShown && <p className={styles.junkWords}>{toDeleteRule(junkShown).words} Picking it puts them in To Delete, not in the labels below.</p>}
+                      {c.kind === 'delete' && junkShown && (
+                        <div className={styles.junkWords}>
+                          <p>Picking it puts them in To Delete, not in the labels below.</p>
+                          <DeleteSearch opts={junkShown} />
+                        </div>
+                      )}
                       {c.parts ? (
                         <div className={styles.parts}>
                           {c.parts.map((p) => <button key={p.q} className="chip" onClick={() => onSearch(p.q)}>{p.name}<small>{p.count.toLocaleString()}</small></button>)}
@@ -584,6 +607,16 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           onConfirm={() => { longAsk.answer(true); setLongAsk(null); }}
         />
       )}
+      {deleteAsk && (
+        <Confirm
+          title={`Delete ${deleteAsk.name}?`}
+          body="Forgets this label's conditions. Mail it already labeled keeps the label in Gmail; remove that on the Apply tab."
+          action="Delete"
+          tone="berry"
+          onCancel={() => setDeleteAsk(null)}
+          onConfirm={() => { const d = deleteAsk; setDeleteAsk(null); removeCustom(d); }}
+        />
+      )}
       {overAsk && (
         <Confirm
           title="Start Over?"
@@ -597,5 +630,18 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       {packs && <Packs onClose={() => setPacks(false)} onPick={(d) => { setPacks(false); setForm(d); }} />}
       {form && <CustomRule initial={form === 'new' ? null : form} editing={form !== 'new' && customs.some((c) => c.id === form.id)} onSave={saveCustomRule} onClose={() => setForm(null)} onSignedOut={onSignedOut} />}
     </section>
+  );
+}
+
+/** What To Delete targets, in words and as the exact Gmail search, so it's clear why any email would land there. */
+function DeleteSearch({ opts, onSearch }: { opts: JunkOptions; onSearch?: (q: string) => void }) {
+  const rule = toDeleteRule(opts);
+  return (
+    <div className={styles.deleteSearch}>
+      <p className={styles.lede}>{rule.words}</p>
+      <p className="eyebrow">Gmail Search</p>
+      <p className={styles.query}>{rule.q}</p>
+      {onSearch && <button className="btn btnSoft btnSmall" onClick={() => onSearch(rule.q)}>See Matching Mail</button>}
+    </div>
   );
 }

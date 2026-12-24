@@ -1,5 +1,6 @@
 import type { CustomDef } from '@/lib/customRule';
 import type { OurFilter } from '@/lib/gmail';
+import { mine } from './account';
 // What the browser remembers: the categories you kept, and a short history of label runs so each can be undone.
 export type SavedRule = { key: string; name: string; q: string };
 /** `old` lists the labels from an earlier run that came off these emails when this one went on, so undo can put them back. */
@@ -18,24 +19,24 @@ const MAX_IDS = 100_000;
 
 function read<T>(key: string): T[] {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? '[]');
+    return JSON.parse(localStorage.getItem(mine(key)) ?? '[]');
   } catch {
     return [];
   }
 }
 
 export const loadRules = () => read<SavedRule>(RULES);
-export const saveRules = (rules: SavedRule[]) => localStorage.setItem(RULES, JSON.stringify(rules));
+export const saveRules = (rules: SavedRule[]) => localStorage.setItem(mine(RULES), JSON.stringify(rules));
 
 // Names you gave categories, keyed by the category's key.
 export const loadNames = (): Record<string, string> => {
   try {
-    return JSON.parse(localStorage.getItem(NAMES) ?? '{}');
+    return JSON.parse(localStorage.getItem(mine(NAMES)) ?? '{}');
   } catch {
     return {};
   }
 };
-export const saveNames = (names: Record<string, string>) => localStorage.setItem(NAMES, JSON.stringify(names));
+export const saveNames = (names: Record<string, string>) => localStorage.setItem(mine(NAMES), JSON.stringify(names));
 
 // An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
 // How far it got is in the run saved under the same `at`.
@@ -44,15 +45,15 @@ export type Job = { at: number; todo: { labelName: string; ids: string[]; old?: 
 const JOB = 'cleanser.job';
 export const loadJob = (): Job | null => {
   try {
-    return JSON.parse(localStorage.getItem(JOB) ?? 'null');
+    return JSON.parse(localStorage.getItem(mine(JOB)) ?? 'null');
   } catch {
     return null;
   }
 };
 export const saveJob = (job: Job) => {
-  try { localStorage.setItem(JOB, JSON.stringify(job)); } catch { /* storage is full, so this one can't be resumed */ }
+  try { localStorage.setItem(mine(JOB), JSON.stringify(job)); } catch { /* storage is full, so this one can't be resumed */ }
 };
-export const clearJob = () => localStorage.removeItem(JOB);
+export const clearJob = () => localStorage.removeItem(mine(JOB));
 
 export const loadRuns = () => read<Run>(RUNS);
 export function pushRun(run: Run) {
@@ -60,20 +61,20 @@ export function pushRun(run: Run) {
   const runs = [run, ...loadRuns().filter((r) => r.at !== run.at)].slice(0, MAX_RUNS);
   while (runs.length > 1 && runs.reduce((n, r) => n + countOf(r), 0) > MAX_IDS) runs.pop();
   try {
-    localStorage.setItem(RUNS, JSON.stringify(runs));
+    localStorage.setItem(mine(RUNS), JSON.stringify(runs));
   } catch {
     // The browser's storage is full, so keep just this run, the one most likely to be undone.
-    try { localStorage.setItem(RUNS, JSON.stringify([run])); } catch { /* nothing more to try */ }
+    try { localStorage.setItem(mine(RUNS), JSON.stringify([run])); } catch { /* nothing more to try */ }
   }
 }
-export const dropRun = (at: number) => localStorage.setItem(RUNS, JSON.stringify(loadRuns().filter((r) => r.at !== at)));
+export const dropRun = (at: number) => localStorage.setItem(mine(RUNS), JSON.stringify(loadRuns().filter((r) => r.at !== at)));
 export const countOf = (run: Run) => run.entries.reduce((n, e) => n + e.ids.length, 0);
 
 // Categories you wrote yourself. The definition is kept so a rule can be edited later; the search it makes is also
 // saved as a kept rule so Label Now treats it like any other.
 const CUSTOM = 'cleanser.custom';
 export const loadCustom = () => read<CustomDef>(CUSTOM);
-export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(CUSTOM, JSON.stringify(defs));
+export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(mine(CUSTOM), JSON.stringify(defs));
 
 // Yes-or-no choices that stick between visits, such as scanning only unlabeled mail.
 export const SCAN_UNLABELED = 'cleanser.scanUnlabeled';

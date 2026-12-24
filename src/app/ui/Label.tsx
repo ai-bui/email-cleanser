@@ -360,6 +360,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
     try {
       await undoRun(run, (k) => setFraction(k / countOf(run)));
       setRuns(loadRuns());
+      onApplied(); // the other tabs look again too, so the Labels tab's "applied since this scan" note goes with the run
       onToast(undoneWords(run));
       setPhase('idle');
       refreshLabels();
@@ -472,7 +473,11 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
       {!plan && !busy && interrupted}
       {!plan && !busy && !job && (
         <div className={`card ${styles.card}`}>
-          <h2 className="serif">Apply Labels</h2>
+          {/* The picks are made on the Labels tab, so changing them goes back there. */}
+          <div className={styles.cardHead}>
+            <h2 className="serif">Apply Labels</h2>
+            <button className="btn btnGhost btnSmall" onClick={onGoSort}>Change Picks</button>
+          </div>
           <ul className={styles.rows}>{rules.map((r) => <li key={r.key}><Blaze name={r.name} /><span>{r.name}</span></li>)}</ul>
           <Check
             checked={onlyNew}

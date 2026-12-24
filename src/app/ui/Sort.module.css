@@ -64,4 +64,10 @@
 /* The To Delete suggestion is tinted berry so it stands out from the topic labels. */
 .list li.junkRow { background: color-mix(in srgb, var(--berry-soft) 55%, var(--card)); }
 .list li.junkRow.on { background: var(--berry-soft); }
-.junkWords { margin: 0 0 10px; color: var(--berry); font-size: 13.5px; line-height: 1.45; }
+.junkWords { display: grid; gap: 8px; margin: 0 0 12px; }
+.junkWords > p { margin: 0; color: var(--berry); font-size: 13.5px; line-height: 1.45; }
+/* What To Delete targets: the rule in words, then the exact Gmail search it runs. */
+.deleteSearch { display: grid; gap: 6px; justify-items: start; }
+.deleteSearch .lede { margin: 0; }
+.deleteSearch :global(.eyebrow) { margin: 4px 0 0; }
+.query { justify-self: stretch; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--paper); font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }

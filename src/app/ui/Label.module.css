@@ -1,5 +1,7 @@
 .card { padding: 18px; margin-bottom: 18px; }
 .card h2 { font-size: 23px; font-weight: 600; margin-bottom: 4px; }
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cardHead h2 { margin-bottom: 0; }
 .small { color: var(--muted); font-size: 13.5px; margin: 4px 0 12px; }
 
 .empty { padding-top: 12px; text-align: center; display: grid; gap: 10px; justify-items: center; }

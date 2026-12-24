@@ -91,3 +91,15 @@
 /* The open email's label from this app, under its sender line. */
 .mailLabel { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 2px 10px; border-radius: 99px; background: var(--lichen); color: var(--spruce); font-size: 13px; font-weight: 600; }
 .pickRemove { margin-top: 14px; }
+
+/* A note under the sign-in button when Google signed you out, rather than you. */
+.expired { margin: -8px 0 0; color: var(--muted); font-size: 13.5px; text-align: center; }
+/* Points someone new from Mail to the Labels tab, where sorting starts. */
+.start { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 16px; margin: 0 0 18px; }
+.start span { flex: 1; min-width: 0; }
+.start b { display: block; font-size: 17px; font-weight: 600; }
+.start small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
+.start button { flex: none; }
+/* Naming a new label in the label list: the name across the top, Cancel and the action under it. */
+.newLabel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.newLabel input { grid-column: 1 / -1; }

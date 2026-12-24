@@ -46,7 +46,7 @@ export function toDeleteRule(o: JunkOptions): Builtin & { words: string } {
     test: (m, now) =>
       (!o.unreadOnly || m.unread) && (m.labelIds.includes('CATEGORY_PROMOTIONS') || m.hasUnsubscribe) && m.date > 0 && m.date < now - o.months * MONTH &&
       !m.labelIds.includes('STARRED') && !m.labelIds.includes('IMPORTANT'),
-    words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mailing-list mail over ${ageWords(o.months)} old. Starred and important mail is never included.`,
+    words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mail with an unsubscribe link, over ${ageWords(o.months)} old. Starred and important mail is never included.`,
   };
 }
 
