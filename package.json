@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.ts",
     "lint": "eslint .",
-    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/icons.ts"
+    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/icons.ts",
+    "check-grouping": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-grouping.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

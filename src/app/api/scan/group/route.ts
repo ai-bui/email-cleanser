@@ -1,19 +1,9 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { NextResponse, type NextRequest } from 'next/server';
-import { z } from 'zod';
-import { MAX_SENDERS, fromNumbers, groupingPrompt, type Sender } from '@/lib/group';
+import { MAX_SENDERS, type Sender } from '@/lib/group';
+import { groupSenders } from '@/server/groupSenders';
 import { accessToken } from '@/server/session';
 
 export const maxDuration = 60;
-
-// Haiku is the cheapest model, and sorting well-known companies into a few groups is easy work for it: about half a
-// cent for a 5,000-email scan. Low effort keeps it quick, since there is little to reason through.
-const MODEL = 'claude-haiku-5-5';
-
-const Answer = z.object({
-  categories: z.array(z.object({ name: z.string(), senders: z.array(z.number().int()) })),
-});
 
 const isSender = (s: unknown): s is Sender =>
   !!s && typeof s === 'object' &&
@@ -30,15 +20,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   }
   try {
-    const client = new Anthropic();
-    const res = await client.messages.parse({
-      model: MODEL,
-      max_tokens: 16000,
-      output_config: { effort: 'low', format: zodOutputFormat(Answer) },
-      messages: [{ role: 'user', content: groupingPrompt(senders) }],
-    });
-    if (res.stop_reason === 'refusal' || !res.parsed_output) throw new Error(`No grouping (${res.stop_reason})`);
-    return NextResponse.json({ groups: fromNumbers(senders, res.parsed_output.categories) });
+    return NextResponse.json({ groups: await groupSenders(senders) });
   } catch (e) {
     // The page keeps its sender-by-sender suggestions when this fails, so a short message is all it needs.
     console.error(e);
