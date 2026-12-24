@@ -34,7 +34,7 @@ const QUICK: { name: string; q: string }[] = [
 // Each tab's button in the bar takes a tint from its sky.
 const TABS: { id: Tab; name: string; mood: MoodName; tint: string; tone: string; icon: React.ReactNode }[] = [
   { id: 'mail', name: 'Mail', mood: 'day', tint: '#d6e9f6', tone: '#1c5f9e', icon: <MailIcon /> },
-  { id: 'sort', name: 'Categories', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <CategoriesIcon /> },
+  { id: 'sort', name: 'Groups', mood: 'sunset', tint: '#fbe0d2', tone: '#a8443e', icon: <CategoriesIcon /> },
   { id: 'label', name: 'Label', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <TagIcon /> },
 ];
 
@@ -231,7 +231,7 @@ export function App() {
 
         {sorted.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption}`}>Categories</h3>
+            <h3 className={`eyebrow ${styles.caption}`}>Groups</h3>
             <div className={styles.piles}>
               <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
                 <Blaze name="Review" size={12} />

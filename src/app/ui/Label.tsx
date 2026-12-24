@@ -118,8 +118,8 @@ export function Label({ active, onSignedOut, onGoSort }: { active: boolean; onSi
     return (
       <section className={styles.empty}>
         <h2 className="serif">Nothing Kept Yet</h2>
-        <p>Keep a category first.</p>
-        <button className="btn btnPrimary" onClick={onGoSort}>Go To Categories</button>
+        <p>Keep a group first.</p>
+        <button className="btn btnPrimary" onClick={onGoSort}>Go To Groups</button>
         {note && <p className={styles.note}><CheckIcon /> {note}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={undo} onForget={forget} />}
       </section>

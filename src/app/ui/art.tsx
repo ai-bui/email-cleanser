@@ -136,7 +136,7 @@ function mountains(r: () => number, base: number, amp: number, bottom: number, l
     peak(150, amp * 1.15, 0.62),
     peak(124, amp * 0.74, 0.6),
     peak(177, amp * 0.62, 0.58),
-    peak(72, amp * 0.9, 0.66),
+    peak(72, amp * 0.62, 0.66),
     peak(262 + r() * 20, amp * (0.55 + r() * 0.2), 0.6),
   ];
   // Any peak close to the sun or moon is kept low, so the light sits in a dip instead of on a summit.

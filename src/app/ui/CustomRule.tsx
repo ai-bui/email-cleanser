@@ -40,7 +40,7 @@ export function CustomRule({ initial, onSave, onClose, onSignedOut }: { initial:
   const save = () => onSave({ id: initial?.id ?? Math.random().toString(36).slice(2, 8), name: clean, mode, conds: conds.filter((c) => c.value.trim()) });
 
   return (
-    <Sheet title={initial && initial.name ? 'Edit Category' : 'New Category'} onClose={onClose} actions={<button className="btn btnPrimary btnSmall" disabled={!clean || !q} onClick={save}>Save</button>}>
+    <Sheet title={initial && initial.name ? 'Edit Group' : 'New Group'} onClose={onClose} actions={<button className="btn btnPrimary btnSmall" disabled={!clean || !q} onClick={save}>Save</button>}>
       <label className={`eyebrow ${styles.label}`} htmlFor="rule-name">Name</label>
       <input id="rule-name" className="field" value={name} maxLength={40} placeholder="Bank Statements" onChange={(e) => setName(e.target.value)} />
 

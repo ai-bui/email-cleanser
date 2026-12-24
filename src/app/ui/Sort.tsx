@@ -198,7 +198,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
           ) : (
             <>
               <div>
-                <h2 className="serif">Find Your Categories</h2>
+                <h2 className="serif">Find Your Groups</h2>
                 <p className={styles.lede}>Nothing changes in Gmail.</p>
               </div>
               <div>
@@ -215,7 +215,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
       {error && <p className="error">{error}</p>}
 
       <div className={styles.head}>
-        <h3 className="eyebrow">Your Categories</h3>
+        <h3 className="eyebrow">Your Groups</h3>
       </div>
       {customs.length > 0 && (
         <ul className={`card ${styles.list}`}>
@@ -231,7 +231,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
         </ul>
       )}
       <div className={styles.tools}>
-        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Category</button>
+        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Group</button>
         <button className="btn" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
       </div>
 
@@ -319,7 +319,7 @@ export function Sort({ onSearch, onSignedOut, onKept, onGoLabel }: { onSearch: (
             <button className="btn btnPrimary" onClick={() => { const d = custom; close(); setForm(d); }}><PencilIcon /> Edit</button>
             <button className="btn" onClick={() => { const q = buildQuery(custom); close(); onSearch(q); }}>Search All</button>
           </div>
-          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Category</button>
+          <button className={`btn btnGhost btnWide ${styles.remove}`} onClick={() => removeCustom(custom)}>Remove Group</button>
         </Sheet>
       )}
 
