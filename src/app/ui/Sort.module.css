@@ -9,6 +9,7 @@
 .key { position: relative; display: flex; align-items: center; gap: 4px; }
 .read { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 22px; }
+.rescan { margin: 0 0 22px; }
 
 /* Category rows: the name opens details, the circle on the right keeps it. */
 .list { overflow: hidden; margin-bottom: 10px; }

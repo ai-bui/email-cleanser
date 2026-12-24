@@ -148,9 +148,9 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
-  // Jumping from a Labels row to its mail adds a history step, so the phone's Back returns to the open row.
-  const leaveSort = () => {
-    history.replaceState({ ...history.state, tab: 'sort', y: window.scrollY }, '');
+  // Jumping from a Labels row or an Apply filter to its mail adds a history step, so the phone's Back returns to it.
+  const leaveTo = (from: Tab) => {
+    history.replaceState({ ...history.state, tab: from, y: window.scrollY }, '');
     history.pushState({ ...history.state, tab: 'mail', y: 0 }, '');
   };
 
@@ -301,10 +301,10 @@ export function App() {
       />
 
       <div hidden={tab !== 'sort'}>
-        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { leaveSort(); search(query, true); go('mail'); }} />
+        <Sort rev={rev} dismiss={dismiss} onOpenMail={(m) => show(m, true)} onSignedOut={() => setMe(null)} onKept={setKept} onGoLabel={() => go('label')} onSearch={(query) => { leaveTo('sort'); search(query, true); go('mail'); }} />
       </div>
       <div hidden={tab !== 'label'}>
-        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} />
+        <Label active={tab === 'label'} rev={rev} onSignedOut={() => setMe(null)} onGoSort={() => go('sort')} onToast={(text, run) => setToast({ text, run })} onApplied={() => setRev((r) => r + 1)} onSearch={(query) => { leaveTo('label'); search(query, true); go('mail'); }} />
       </div>
 
       <div hidden={tab !== 'mail'}>

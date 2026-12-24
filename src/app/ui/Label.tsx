@@ -7,6 +7,7 @@ import { ChevronIcon } from './icons';
 import { Check } from './Check';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
+import { Sheet } from './Sheet';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
 import { PARENT, SignedOut, TO_DELETE, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
@@ -20,21 +21,75 @@ type Group = { key: string; name: string; labelName: string; ids: string[]; old:
 type Plan = { groups: Group[] };
 
 /** The Gmail filters this app made, each labeling new mail, with a way to stop one. */
-function Filters({ filters, onRemove }: { filters: OurFilter[]; onRemove: (f: OurFilter) => void }) {
+function Filters({ filters, onOpen }: { filters: OurFilter[]; onOpen: (f: OurFilter) => void }) {
   if (!filters.length) return null;
   return (
     <div className={styles.runs}>
       <h3 className="eyebrow">Filters Created From This App</h3>
       <ul className={`card ${styles.plain}`}>
         {filters.map((f) => (
-          <li key={f.id}>
-            <Blaze name={f.name} size={12} />
-            <span><b>{shortName(f.name)}</b><small>{f.q}</small></span>
-            <button className="btn btnSmall" onClick={() => onRemove(f)}>Remove</button>
+          <li key={f.id} className={styles.tap}>
+            <button className={styles.tapRow} onClick={() => onOpen(f)}>
+              <Blaze name={f.name} size={12} />
+              <span><b>{shortName(f.name)}</b><small>{matchWords(f.q)}</small></span>
+              <span className={styles.chev}><ChevronIcon /></span>
+            </button>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * A drawer gives back its Back-button step as it closes. Waiting for that before jumping to Mail lets the jump add its
+ * own step after it, so Back from Mail returns here. The timer covers a close that had no step to give back.
+ */
+function afterSheet(run: () => void) {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', go);
+    run();
+  };
+  window.addEventListener('popstate', go);
+  setTimeout(go, 500);
+}
+
+/** The companies a filter's search names, when it's the plain "from these senders" kind this app makes from a scan. */
+const sendersIn = (q: string) => {
+  const m = q.match(/^from:\((.+)\)$/) ?? q.match(/^from:(\S+)$/);
+  return m ? m[1].split(' OR ').map((x) => x.trim()).filter(Boolean) : null;
+};
+
+/** A filter's search in words: "From a, b, and c" for senders, or the search itself. */
+const matchWords = (q: string) => {
+  const from = sendersIn(q);
+  return from ? `From ${listed(from)}` : q;
+};
+
+/** Everything about one filter: what it matches, what it does, when it was made, and ways to see its mail or stop it. */
+function FilterSheet({ filter, count, madeAt, onSearch, onRemove, onClose }: { filter: OurFilter; count?: number; madeAt?: number; onSearch: (q: string) => void; onRemove: () => void; onClose: () => void }) {
+  const from = sendersIn(filter.q);
+  const name = shortName(filter.name);
+  return (
+    <Sheet title={<span className={styles.subject}><Blaze name={filter.name} size={11} />{name}</span>} onClose={onClose}>
+      <div className={styles.filterInfo}>
+        <p>New mail that matches gets the <b>{name}</b> label as it arrives in Gmail, even when this app is closed.</p>
+        <h3 className="eyebrow">{from ? 'From These Senders' : 'Matches This Search'}</h3>
+        {from ? <div className={styles.senders}>{from.map((d) => <span key={d} className="chip">{d}</span>)}</div> : <p className={styles.query}>{filter.q}</p>}
+        <h3 className="eyebrow">Details</h3>
+        <ul className={styles.facts}>
+          {count !== undefined && <li><span>Emails with this label now</span><b>{n(count)}</b></li>}
+          <li><span>Made</span><b>{madeAt ? when(madeAt) : 'Before this browser'}</b></li>
+        </ul>
+        <div className={styles.actions}>
+          <button className="btn btnSoft" onClick={() => onSearch(filter.q)}>Show Matching Mail</button>
+          <button className="btn btnBerry" onClick={onRemove}>Remove Filter</button>
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
@@ -60,7 +115,7 @@ const oldFor = (old: UndoEntry[] = [], done: string[]) => {
   return old.map((o) => ({ ...o, ids: o.ids.filter((id) => set.has(id)) })).filter((o) => o.ids.length);
 };
 
-export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void; onApplied: () => void }) {
+export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, onSearch }: { active: boolean; rev: number; onSignedOut: () => void; onGoSort: () => void; onToast: (text: string, run?: Run) => void; onApplied: () => void; onSearch: (q: string) => void }) {
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
@@ -71,6 +126,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const [filters, setFilters] = useState<OurFilter[]>([]);
   const [canFilter, setCanFilter] = useState(true); // false when this login didn't allow filters
   const [filterAsk, setFilterAsk] = useState<OurFilter | null>(null);
+  const [filterOpen, setFilterOpen] = useState<OurFilter | null>(null); // the filter whose details are showing
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
@@ -366,6 +422,16 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
           onConfirm={() => { const l = removeAsk; setRemoveAsk(null); strip(l); }}
         />
       )}
+      {filterOpen && (
+        <FilterSheet
+          filter={filterOpen}
+          count={onMail.find((l) => l.id === filterOpen.labelId)?.count}
+          madeAt={runs.find((r) => !r.removed && r.filters?.some((f) => f.id === filterOpen.id))?.at}
+          onSearch={(q) => { setFilterOpen(null); afterSheet(() => onSearch(q)); }}
+          onRemove={() => { setFilterAsk(filterOpen); setFilterOpen(null); }}
+          onClose={() => setFilterOpen(null)}
+        />
+      )}
       {filterAsk && (
         <Confirm
           title={<>Remove Filter for <span className={styles.subject}><Blaze name={filterAsk.name} size={11} />{shortName(filterAsk.name)}</span>?</>}
@@ -392,7 +458,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         </div>
         {error && <p className="error">{error}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
-        <Filters filters={filters} onRemove={setFilterAsk} />
+        <Filters filters={filters} onOpen={setFilterOpen} />
         <OnMail title="Labels From This App" labels={onMail} onRemove={setRemoveAsk} />
         <OnMail title="Your Labels In Gmail" labels={yours} onRemove={setRemoveAsk} />
         {asks}
@@ -458,7 +524,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
       {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
-      {!busy && !plan && <Filters filters={filters} onRemove={setFilterAsk} />}
+      {!busy && !plan && <Filters filters={filters} onOpen={setFilterOpen} />}
       {!busy && !plan && <OnMail title="Labels From This App" labels={onMail} onRemove={setRemoveAsk} />}
       {!busy && !plan && <OnMail title="Your Labels In Gmail" labels={yours} onRemove={setRemoveAsk} />}
       {asks}

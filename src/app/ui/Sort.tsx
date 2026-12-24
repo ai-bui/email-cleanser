@@ -12,7 +12,7 @@ import { CustomRule } from './CustomRule';
 import { FoldButton } from './FoldButton';
 import { Info } from './Info';
 import { when } from './format';
-import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
+import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon, RescanIcon } from './icons';
 import { Check } from './Check';
 import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
@@ -408,6 +408,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         </div>
       )}
       {error && <p className="error">{error}</p>}
+      {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
+      {phase === 'done' && !thinking && (
+        <button className={`btn btnWide ${styles.rescan}`} onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><RescanIcon /> Rescan</button>
+      )}
 
       <div className={styles.head}>
         <h3 className={`eyebrow ${styles.key}`}>Custom Labels<Info text="Make your own label, or start from a template in Starter Packs." /></h3>
@@ -449,8 +453,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <div className={styles.head}>
             <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} of ~{total.toLocaleString()}{scope ? ' unlabeled' : ''}</span></h3>
             <span className={styles.bulk}>
-              {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
-              {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
               <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
               <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
             </span>

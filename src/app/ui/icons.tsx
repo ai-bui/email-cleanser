@@ -47,3 +47,6 @@ export const BoxIcon = () => (
 export const InfoIcon = () => (
   <svg {...base}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.2" /><circle cx="12" cy="7.9" r="0.6" fill="currentColor" /></svg>
 );
+export const RescanIcon = () => (
+  <svg {...base} width={18} height={18}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4h-4" /></svg>
+);
