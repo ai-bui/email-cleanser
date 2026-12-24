@@ -191,8 +191,9 @@ const MOODS = {
   },
   sunset: {
     sky: [[0, '#2b1f5e'], [0.42, '#86407c'], [0.74, '#e0706a'], [1, '#ffc47a']], orb: '#ffe6a8', orbR: 13, glow: '#ffb066',
-    peaks: ['#a45f86', '#7b4171', '#ffd0b8'], hills: '#6f3a66', far: '#5a3462', back: '#452853',
-    mid: ['#321f43', '#2c1c3d', '#5a2f4e'], near: ['#170f22', '#1b1226', '#3c1f33'], rim: ['#ffa06a', 0.75],
+    peaks: ['#a45f86', '#7b4171', '#ffd0b8'], hills: '#7a4068', far: '#683b63', back: '#553057',
+    // Lifted from near-black and lit warm on the sun side, so the forest glows instead of reading darker than night.
+    mid: ['#45294c', '#3e2546', '#a3584f'], near: ['#2b1a31', '#2f1d35', '#94473f'], rim: ['#ffb27a', 0.85],
   },
   night: {
     sky: [[0, '#07161f'], [0.55, '#10353b'], [1, '#3b6b66']], orb: '#f2efdc', orbR: 6, glow: '#d8ecdc',
