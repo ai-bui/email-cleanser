@@ -236,9 +236,10 @@ export function App() {
   }
 
   const mine = labels.filter((l) => l.type === 'user');
-  // The piles this app made: biggest first, To Delete last.
+  // The piles this app made: biggest first, To Delete last. Undoing or removing a label leaves it in Gmail with no mail,
+  // so the empty ones are hidden, as on the Apply tab.
   const weight = (l: Label) => (l.name === TO_DELETE ? Infinity : -(l.count ?? 0));
-  const sorted = mine.filter((l) => l.name.startsWith('Cleanser/')).sort((a, b) => weight(a) - weight(b) || a.name.localeCompare(b.name));
+  const sorted = mine.filter((l) => l.name.startsWith(`${PARENT}/`) && (l.count ?? 0) > 0).sort((a, b) => weight(a) - weight(b) || a.name.localeCompare(b.name));
   const userLabels = mine.filter((l) => l.name !== 'Cleanser' && !l.name.startsWith('Cleanser/')).sort((a, b) => a.name.localeCompare(b.name));
   const pick = (id: string) => { setQ(''); setTyped(''); setLabelId(id); };
   // A filter or the Review pile leaves the box empty, since their searches are long; a search sent from Labels shows its words.
