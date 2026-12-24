@@ -29,6 +29,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const [fraction, setFraction] = useState(0);
   const [error, setError] = useState('');
   const [undoAsk, setUndoAsk] = useState<Run | null>(null);
+  const [forgetAsk, setForgetAsk] = useState<Run | null>(null);
+  const [discardAsk, setDiscardAsk] = useState(false);
   useKeepAwake(phase === 'applying' || phase === 'undoing' || phase === 'removing');
   const [job, setJob] = useState<Job | null>(null); // an apply that was cut off and can be carried on
   const pause = useRef(false);
@@ -200,6 +202,26 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
   const asks = (
     <>
       {undoAsk && <Confirm title="Undo This Run?" body={undoWords(undoAsk)} action="Undo" onCancel={() => setUndoAsk(null)} onConfirm={() => { const r = undoAsk; setUndoAsk(null); undo(r); }} />}
+      {discardAsk && (
+        <Confirm
+          title="Discard This Apply?"
+          body="Stops here and drops the rest of the plan. Emails already labeled stay labeled, and you can undo them from Recent Runs."
+          action="Discard"
+          tone="berry"
+          onCancel={() => setDiscardAsk(false)}
+          onConfirm={() => { setDiscardAsk(false); clearJob(); setJob(null); }}
+        />
+      )}
+      {forgetAsk && (
+        <Confirm
+          title="Clear From History?"
+          body={`Removes this run from your history, so you can no longer undo it. Your mail stays as it is.`}
+          action="Clear"
+          tone="berry"
+          onCancel={() => setForgetAsk(null)}
+          onConfirm={() => { const r = forgetAsk; setForgetAsk(null); forget(r); }}
+        />
+      )}
       {applyAsk && plan && (
         <Confirm
           title="Apply This Many Labels?"
@@ -231,7 +253,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         <h2 className="serif">Nothing Picked Yet</h2>
         <p>Pick a label first.</p>
         <button className="btn btnPrimary" onClick={onGoSort}>Go To Labels</button>
-        {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={forget} />}
+        {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
         <OnMail labels={onMail} onRemove={setRemoveAsk} />
         {asks}
       </section>
@@ -240,7 +262,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
 
   return (
     <section>
-      {job && !plan && !busy && <Interrupted job={job} runs={runs} onResume={() => runJob(job)} onDiscard={() => { clearJob(); setJob(null); }} />}
+      {job && !plan && !busy && <Interrupted job={job} runs={runs} onResume={() => runJob(job)} onDiscard={() => setDiscardAsk(true)} />}
       {!plan && !busy && !job && (
         <div className={`card ${styles.card}`}>
           <h2 className="serif">Apply Labels</h2>
@@ -280,7 +302,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       )}
 
       {error && <p className="error">{error}</p>}
-      {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={forget} />}
+      {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
       {!busy && !plan && <OnMail labels={onMail} onRemove={setRemoveAsk} />}
       {asks}
     </section>

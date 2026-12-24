@@ -4,6 +4,7 @@
 .sizes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 .head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 2px 6px; }
+.key { position: relative; display: flex; align-items: center; gap: 4px; }
 .read { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 22px; }
 

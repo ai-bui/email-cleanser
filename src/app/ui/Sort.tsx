@@ -9,6 +9,7 @@ import { Avatar, Blaze } from './art';
 import { Confirm } from './Confirm';
 import { CustomRule } from './CustomRule';
 import { FoldButton } from './FoldButton';
+import { Info } from './Info';
 import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon } from './icons';
 import { SignedOut, gather } from './labeling';
@@ -44,6 +45,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
   const [packs, setPacks] = useState(false);
   const [longAsk, setLongAsk] = useState<{ emails: number; answer: (go: boolean) => void } | null>(null); // a big scan waits here for a yes
   const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
+  const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
   useKeepAwake(phase === 'scanning');
   const stop = useRef(false);
@@ -312,7 +314,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
                   <h2 className="serif">Scan Paused</h2>
                   <p className={styles.lede}>{saved.next.toLocaleString()} of {saved.ids.length.toLocaleString()} read. Carrying on takes {minutesWords(scanMinutes(saved.ids.length - saved.next))}.</p>
                   <div className={styles.sizes}>
-                    <button className="btn" onClick={startOver}>Start Over</button>
+                    <button className="btn" onClick={() => setOverAsk(true)}>Start Over</button>
                     <button className="btn btnPrimary" onClick={resume}>Resume</button>
                   </div>
                 </div>
@@ -336,7 +338,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
       {error && <p className="error">{error}</p>}
 
       <div className={styles.head}>
-        <h3 className="eyebrow">Custom Labels</h3>
+        <h3 className={`eyebrow ${styles.key}`}>Custom Labels<Info text="Make your own label, or start from a template in Starter Packs." /></h3>
         {customs.length > 0 && <FoldButton allOpen={customs.every((d) => expanded.includes(d.id))} onClick={() => foldAll(customs.map((d) => d.id))} />}
       </div>
       {customs.length > 0 && (
@@ -454,6 +456,16 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
           action="Start Scan"
           onCancel={() => { longAsk.answer(false); setLongAsk(null); }}
           onConfirm={() => { longAsk.answer(true); setLongAsk(null); }}
+        />
+      )}
+      {overAsk && (
+        <Confirm
+          title="Start Over?"
+          body="Throws away what this scan has read so far. Nothing changes in Gmail."
+          action="Start Over"
+          tone="berry"
+          onCancel={() => setOverAsk(false)}
+          onConfirm={() => { setOverAsk(false); startOver(); }}
         />
       )}
       {packs && <Packs onClose={() => setPacks(false)} onPick={(d) => { setPacks(false); setForm(d); }} />}
