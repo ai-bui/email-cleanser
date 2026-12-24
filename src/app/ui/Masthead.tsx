@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Scene, skyTop, type MoodName } from './art';
+import { Logo, Scene, skyTop, type MoodName } from './art';
 import styles from './Masthead.module.css';
 
 /** Points the phone's status bar at the top of the current sky, so the picture runs to the edge of the screen. */
@@ -17,7 +17,7 @@ export function Masthead({ mood, title, right }: { mood: MoodName; title: string
     <header className={styles.masthead} style={{ background: skyTop(mood) }}>
       <div className={styles.scene}><Scene seed={mood} mood={mood} height={74} depth={0.5} /></div>
       <div className={styles.top}>
-        <h1 className="serif">{title}</h1>
+        <div className={styles.left}><Logo size={32} bare /><h1 className="serif">{title}</h1></div>
         {right}
       </div>
     </header>

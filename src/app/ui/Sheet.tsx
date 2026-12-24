@@ -5,7 +5,7 @@ import { CloseIcon } from './icons';
 import styles from './Sheet.module.css';
 
 /** A panel that slides up from the bottom. Tapping outside it, or the close button, dismisses it. */
-export function Sheet({ title, onClose, actions, children }: { title?: string; onClose: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
+export function Sheet({ title, banner, onClose, actions, children }: { title?: string; banner?: React.ReactNode; onClose: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
   useEffect(() => {
     // The page behind shouldn't scroll while a sheet is open.
     const prev = document.body.style.overflow;
@@ -15,15 +15,25 @@ export function Sheet({ title, onClose, actions, children }: { title?: string; o
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
-      <div className={styles.panel} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.grip} aria-hidden />
-        <header className={styles.head}>
-          <h2 className="serif">{title}</h2>
-          <div className={styles.actions}>
-            {actions}
-            <button className={styles.close} aria-label="Close" onClick={onClose}><CloseIcon /></button>
-          </div>
-        </header>
+      <div className={styles.panel} role="dialog" aria-label={title ?? 'Account'} onClick={(e) => e.stopPropagation()}>
+        {banner ? (
+          // A full-width strip across the top, with the close button inside it.
+          <header className={styles.banner}>
+            <span>{banner}</span>
+            <button className={styles.bannerClose} aria-label="Close" onClick={onClose}><CloseIcon /></button>
+          </header>
+        ) : (
+          <>
+            <div className={styles.grip} aria-hidden />
+            <header className={styles.head}>
+              <h2 className="serif">{title}</h2>
+              <div className={styles.actions}>
+                {actions}
+                <button className={styles.close} aria-label="Close" onClick={onClose}><CloseIcon /></button>
+              </div>
+            </header>
+          </>
+        )}
         <div className={styles.body}>{children}</div>
       </div>
     </div>

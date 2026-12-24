@@ -3,3 +3,4 @@
 .scene { position: absolute; inset: env(safe-area-inset-top) 0 0; }
 .top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; }
 .top h1 { font-size: 32px; font-weight: 600; line-height: 1; }
+.left { display: flex; align-items: center; gap: 10px; min-width: 0; }

@@ -60,10 +60,6 @@
 .account { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; word-break: break-all; }
 .account small, .account b { display: block; }
 .account b { font-weight: 600; }
-/* The app name, on a strip of the same forest, at the top of the account sheet. */
-.brand { position: relative; height: 72px; border-radius: 14px; overflow: hidden; margin-bottom: 16px; color: #fffdf5; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 12px rgba(0, 0, 0, 0.25); }
-.brand span { position: absolute; left: 16px; top: 14px; display: flex; align-items: center; gap: 10px; }
-.brand b { font-size: 22px; font-weight: 600; }
 
 /* Docked tab bar, close to the thumb, frosted so the list shows through as it scrolls. */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(3, 1fr); max-width: 480px; margin: 0 auto; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border-top: 1px solid var(--line); }

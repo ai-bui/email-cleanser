@@ -332,21 +332,21 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   );
 }
 
-/** The app mark: one spruce, lit on the left and shaded on the right, on a dark tile. */
-export function Logo({ size = 36 }: { size?: number }) {
+/** The app mark (`bare`: just the envelope, for sitting on a banner): a cream envelope on a dark tile, with a small spruce on the flap like a seal. */
+export function Logo({ size = 36, bare = false }: { size?: number; bare?: boolean }) {
   const id = useId().replace(/:/g, '');
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden style={{ flex: 'none', display: 'block' }}>
+    <svg width={size} height={size} viewBox={bare ? "4 6 40 40" : "0 0 48 48"} aria-hidden style={{ flex: "none", display: "block", filter: bare ? "drop-shadow(0 1px 3px rgba(0,0,0,0.35))" : undefined }}>
       <defs>
         <linearGradient id={`l${id}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#2a5d4d" />
           <stop offset="1" stopColor="#123329" />
         </linearGradient>
       </defs>
-      <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />
-      <path d="M24 6 L30 15 H27.5 L33.5 24 H30 L37 34 H11 L18 24 H14.5 L20.5 15 H18 Z" fill="#c4d78e" />
-      <path d="M24 6 L30 15 H27.5 L33.5 24 H30 L37 34 H24 Z" fill="#8fae5c" />
-      <rect x="22" y="34" width="4" height="7" rx="1" fill="#f2efe4" />
+      {!bare && <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />}
+      <rect x="7" y="12" width="34" height="24" rx="4.5" fill="#f2efe4" />
+      <path d="M8.5 14.5 L24 27 L39.5 14.5" fill="none" stroke="#1d4a3c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M24 17 L28.6 23 H26.4 L30.6 29.5 H17.4 L21.6 23 H19.4 Z" fill="#2f6b55" stroke="#f2efe4" strokeWidth="1.6" strokeLinejoin="round" paintOrder="stroke" />
     </svg>
   );
 }

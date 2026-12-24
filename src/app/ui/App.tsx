@@ -309,11 +309,7 @@ export function App() {
       )}
 
       {menu && (
-        <Sheet title="Account" onClose={() => setMenu(false)}>
-          <div className={styles.brand}>
-            <Scene seed="brand" mood="sunset" height={64} depth={0.5} />
-            <span><Logo size={30} /><b className="serif">Email Cleanser</b></span>
-          </div>
+        <Sheet banner={<><Logo size={26} /><b className="serif">Email Cleanser</b></>} onClose={() => setMenu(false)}>
           <div className={styles.account}>
             <Avatar name={me} size={52} />
             <span><small className="eyebrow">Signed In As</small><b>{me}</b></span>

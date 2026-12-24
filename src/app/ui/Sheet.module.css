@@ -5,6 +5,10 @@
 .head h2 { font-size: 22px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .close { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--mist); color: var(--muted); display: grid; place-items: center; padding: 0; }
+.panel:has(.banner) { overflow: hidden; }
+.banner { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; margin-bottom: 16px; background: linear-gradient(135deg, var(--spruce-deep), var(--spruce)); color: #fffdf5; }
+.banner span { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 600; }
+.bannerClose { width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255, 253, 245, 0.16); color: #fffdf5; display: grid; place-items: center; padding: 0; }
 .body { overflow-y: auto; padding: 0 18px calc(28px + env(safe-area-inset-bottom)); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(48px); opacity: 0.6; } }
