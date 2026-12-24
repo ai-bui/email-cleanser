@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan a sample of 250, 500, or 1,000 emails, or all of them. A sample takes under a minute. A full scan takes about a minute for every 2,700 emails. It suggests labels based on who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan a sample of 250, 500, or 1,000 emails, or all of them. 500 emails take about 10 seconds, and 1,000 about 20. A full scan takes about a minute for every 2,700 emails. It suggests labels based on who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>
