@@ -308,11 +308,14 @@ export function App() {
 
       {menu && (
         <Sheet title="Account" onClose={() => setMenu(false)}>
+          <div className={styles.brand}>
+            <Scene seed="brand" mood="sunset" height={64} depth={0.5} />
+            <span><Logo size={30} /><b className="serif">Email Cleanser</b></span>
+          </div>
           <div className={styles.account}>
             <Avatar name={me} size={52} />
             <span><small className="eyebrow">Signed In As</small><b>{me}</b></span>
           </div>
-          <p className={styles.fine}>Only adds and removes its own labels. Never deletes.</p>
           <button className="btn btnWide" onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => { setMenu(false); setMe(null); })}>Sign Out</button>
         </Sheet>
       )}

@@ -60,6 +60,27 @@ export function assertSafe(method: string, path: string, body?: string): void {
 
 type Fetch = typeof fetch;
 
+// Gmail allows about ten requests at once per person and answers 429 past that. A page of mail reads 25 emails at
+// once, and label counts and taps add more, so every request waits for a free slot here, and a 429 is retried after a
+// short, growing pause. Scans and labeling run in the browser a few calls at a time, so this is the one place that
+// sees all of a person's traffic.
+const SLOTS = 6;
+const TRIES = 5;
+let running = 0;
+const waiting: (() => void)[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function slot<T>(run: () => Promise<T>): Promise<T> {
+  if (running >= SLOTS) await new Promise<void>((go) => waiting.push(go));
+  running++;
+  try {
+    return await run();
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
 export async function gmailFetch<T>(
   token: string,
   method: string,
@@ -74,10 +95,16 @@ export async function gmailFetch<T>(
   const qs = params.size ? `?${params}` : '';
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (body) headers['Content-Type'] = 'application/json';
-  const res = await doFetch(`${API}${path}${qs}`, { method, headers, body });
-  if (!res.ok) throw new GmailError(res.status, await res.text());
-  const text = await res.text(); // batchModify answers with nothing at all
-  return (text ? JSON.parse(text) : {}) as T;
+  for (let attempt = 0; ; attempt++) {
+    const res = await slot(() => doFetch(`${API}${path}${qs}`, { method, headers, body }));
+    if (res.status === 429 && attempt < TRIES - 1) {
+      await sleep(300 * 2 ** attempt + Math.random() * 200); // the pause is outside the slot, so others can use it
+      continue;
+    }
+    if (!res.ok) throw new GmailError(res.status, await res.text());
+    const text = await res.text(); // batchModify answers with nothing at all
+    return (text ? JSON.parse(text) : {}) as T;
+  }
 }
 
 export class GmailError extends Error {

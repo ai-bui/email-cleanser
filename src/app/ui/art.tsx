@@ -127,7 +127,12 @@ function hills(r: () => number, base: number, amp: number, bottom: number) {
  */
 function mountains(r: () => number, base: number, amp: number, bottom: number, lightX: number) {
   const n = 4 + Math.floor(r() * 2);
-  const peaks = Array.from({ length: n }, (_, i) => ({ x: -20 + (i + 0.2 + r() * 0.6) * (340 / n), h: amp * (0.5 + r() * 0.5), s: 0.5 + r() * 0.35 }));
+  // Any peak close to the sun or moon is kept low, so the light sits in a dip instead of on a summit.
+  const peaks = Array.from({ length: n }, (_, i) => {
+    const x = -20 + (i + 0.2 + r() * 0.6) * (340 / n);
+    const h = amp * (0.5 + r() * 0.5);
+    return { x, h: Math.abs(x - lightX) < 50 ? amp * 0.36 : h, s: 0.5 + r() * 0.35 };
+  });
   const at = (x: number) => Math.max(amp * 0.12, ...peaks.map((p) => p.h - Math.abs(x - p.x) * p.s));
   let range = `M-4,${bottom}`;
   for (let x = -4; x <= 304; x += 2) range += `L${f(x)},${f(base - at(x) + (r() - 0.5) * amp * 0.025)}`;
@@ -206,21 +211,24 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   const sunset = mood === 'sunset';
   const night = mood === 'night';
 
-  const ox = sunset ? 70 + r() * 160 : 190 + r() * 40;
-  const oy = sunset ? y(56) : Math.max(16, horizon * 0.32);
+  // One landscape for every screen: only the sky and the light change. The sun and moon share one spot, in a dip of
+  // the peaks, and the ground is drawn from its own fixed seed so it never changes with the seed or the mood.
+  const ox = 215;
+  const t = rng('spruce-forest');
+  const oy = sunset ? y(56) : Math.max(22, horizon * 0.5);
   const or = m.orbR * Math.max(1, k * 0.9);
 
-  const range = mountains(r, y(66), 42 * k, H + 2, ox);
-  const foothills = hills(r, y(74), 12 * k, H + 2);
-  const far = trees(r, y(78), Math.round(24 / k), 13 * k, 20 * k, 6 * k, 9 * k, 4, ox);
-  const back = trees(r, y(84), Math.round(17 / k), 20 * k, 30 * k, 10 * k, 14 * k, 5, ox);
-  const mid = trees(r, y(92), Math.round(12 / k), 32 * k, 46 * k, 15 * k, 21 * k, 6, ox);
-  const near = trees(r, H + 6, Math.round(10 / k), 54 * k, 74 * k, 25 * k, 33 * k, 8, ox);
+  const range = mountains(t, y(66), 42 * k, H + 2, ox);
+  const foothills = hills(t, y(74), 12 * k, H + 2);
+  const far = trees(t, y(78), Math.round(24 / k), 13 * k, 20 * k, 6 * k, 9 * k, 4, ox);
+  const back = trees(t, y(84), Math.round(17 / k), 20 * k, 30 * k, 10 * k, 14 * k, 5, ox);
+  const mid = trees(t, y(92), Math.round(12 / k), 32 * k, 46 * k, 15 * k, 21 * k, 6, ox);
+  const near = trees(t, H + 6, Math.round(10 / k), 54 * k, 74 * k, 25 * k, 33 * k, 8, ox);
 
   const stars = night ? Array.from({ length: Math.round(H / 4) }, () => [r() * 300, r() * horizon, 0.25 + r() * 0.5, 0.25 + r() * 0.55] as const) : [];
   // Clouds and birds stay between the title and the account button, so they never sit behind either.
-  const clouds = mood === 'day' ? Array.from({ length: 2 }, (_, i) => [160 + i * 55 + r() * 25, horizon * (0.7 + r() * 0.25), 0.6 + r() * 0.4] as const) : [];
-  const birds = night ? [] : Array.from({ length: 2 + Math.floor(r() * 3) }, () => [150 + r() * 90, horizon * (0.45 + r() * 0.35), 2 + r() * 2] as const);
+  const clouds = mood === 'day' ? [[118 + r() * 20, horizon * (0.74 + r() * 0.12), 0.7 + r() * 0.25], [238 + r() * 8, horizon * (0.8 + r() * 0.1), 0.5 + r() * 0.2]] as const : [];
+  const birds = night ? [] : Array.from({ length: 3 }, (_, i) => [128 + i * 20 + r() * 6, horizon * (0.3 + r() * 0.12) + i * 2, 2 + r() * 1.5] as const);
   const rim = { fill: 'none', stroke: m.rim[0], strokeOpacity: m.rim[1], strokeLinecap: 'round' as const };
 
   return (
@@ -248,16 +256,16 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
 
       <rect width="300" height={H} fill={`url(#s${id})`} />
       {night && (
-        <g opacity="0.75">
+        <g opacity="0.75" className="art-sway">
           <path d={`M-10,${f(horizon * 0.35)} C60,${f(horizon * 0.05)} 120,${f(horizon * 0.75)} 190,${f(horizon * 0.3)} S270,${f(horizon * 0.15)} 310,${f(horizon * 0.45)} L310,${f(horizon * 0.95)} C240,${f(horizon * 0.6)} 160,${f(horizon * 1.05)} 90,${f(horizon * 0.7)} S20,${f(horizon * 0.8)} -10,${f(horizon * 0.95)}Z`} fill={`url(#a${id})`} />
           <path d={`M-10,${f(horizon * 0.6)} C80,${f(horizon * 0.3)} 150,${f(horizon * 0.85)} 230,${f(horizon * 0.5)} S290,${f(horizon * 0.45)} 310,${f(horizon * 0.6)} L310,${f(horizon)} L-10,${f(horizon)}Z`} fill={`url(#a${id})`} opacity="0.6" />
         </g>
       )}
-      {stars.map(([sx, sy, s, o], i) => <circle key={i} cx={f(sx)} cy={f(sy)} r={f(s)} fill="#f4f1e4" opacity={f(o)} />)}
-      <circle cx={f(ox)} cy={f(oy)} r={f(or * (sunset ? 5 : 4))} fill={`url(#g${id})`} />
+      {stars.map(([sx, sy, s, o], i) => <circle key={i} className="art-twinkle" style={{ animationDuration: `${f(2 + (i % 5) * 0.9)}s`, animationDelay: `-${f((i * 0.7) % 4)}s` }} cx={f(sx)} cy={f(sy)} r={f(s)} fill="#f4f1e4" opacity={f(o)} />)}
+      <circle className={sunset ? 'art-breathe' : undefined} cx={f(ox)} cy={f(oy)} r={f(or * (sunset ? 5 : 4))} fill={`url(#g${id})`} />
       <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill={m.orb} mask={night ? `url(#c${id})` : undefined} />
-      {clouds.map(([cx, cy, s], i) => <path key={i} d={cloud(cx, cy, s)} fill="#fff" opacity="0.88" />)}
-      {birds.map(([bx, by, s], i) => <path key={i} d={`M${f(bx - s)},${f(by)} Q${f(bx - s / 2)},${f(by - s * 0.8)} ${f(bx)},${f(by)} Q${f(bx + s / 2)},${f(by - s * 0.8)} ${f(bx + s)},${f(by)}`} fill="none" stroke={sunset ? '#2b1630' : '#123a4f'} strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />)}
+      {clouds.map(([cx, cy, s], i) => <path key={i} className="art-drift" style={{ animationDuration: `${22 + i * 9}s` }} d={cloud(cx, cy, s)} fill="#fff" opacity="0.88" />)}
+      <g className="art-fly">{birds.map(([bx, by, s], i) => <path key={i} className="art-flap" style={{ animationDelay: `-${f(i * 0.17)}s` }} d={`M${f(bx - s)},${f(by)} Q${f(bx - s / 2)},${f(by - s * 0.8)} ${f(bx)},${f(by)} Q${f(bx + s / 2)},${f(by - s * 0.8)} ${f(bx + s)},${f(by)}`} fill="none" stroke={sunset ? '#2b1630' : '#123a4f'} strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />)}</g>
 
       <path d={range.range} fill={m.peaks[0]} />
       <g clipPath={`url(#p${id})`}>

@@ -116,3 +116,31 @@ test('modifyLabels sends one batch and copes with an empty answer', async () => 
   assert.deepEqual(JSON.parse(sent), { ids: ['a', 'b'], addLabelIds: ['Label_2'] });
   await assert.rejects(modifyLabels('t', ['a'], ['TRASH'], [], fake), UnsafeRequest);
 });
+
+test('a 429 from Gmail is retried, and other errors are not', async () => {
+  let calls = 0;
+  const busy = (async () => {
+    calls++;
+    return calls < 3 ? new Response('{"error":{"code":429}}', { status: 429 }) : new Response('{"ok":true}');
+  }) as typeof fetch;
+  assert.deepEqual(await gmailFetch('t', 'GET', '/profile', {}, busy), { ok: true });
+  assert.equal(calls, 3);
+
+  let tries = 0;
+  const denied = (async () => (tries++, new Response('no', { status: 403 }))) as typeof fetch;
+  await assert.rejects(gmailFetch('t', 'GET', '/profile', {}, denied), /Gmail 403/);
+  assert.equal(tries, 1);
+});
+
+test('no more than a handful of requests are in flight at once', async () => {
+  let live = 0;
+  let peak = 0;
+  const slow = (async () => {
+    peak = Math.max(peak, ++live);
+    await new Promise((r) => setTimeout(r, 5));
+    live--;
+    return new Response('{}');
+  }) as typeof fetch;
+  await Promise.all(Array.from({ length: 30 }, () => gmailFetch('t', 'GET', '/profile', {}, slow)));
+  assert.ok(peak <= 6, `peak was ${peak}`);
+});
