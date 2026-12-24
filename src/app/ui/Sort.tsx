@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
 import { propose } from '@/lib/categorize';
+import { groupOf, sendersOf, type Grouping } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
 import { Avatar, Blaze } from './art';
@@ -47,9 +48,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
   const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
+  const [grouping, setGrouping] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle'); // Claude gathering senders into groups
   useKeepAwake(phase === 'scanning');
   const stop = useRef(false);
   const pause = useRef(false);
+  const groupRun = useRef(0); // lets a new scan ignore a grouping answer for the one before it
   const live = useRef<Omit<SavedScan, 'savedAt'> | null>(null); // what the running scan would save right now
   const byId = useMemo(() => new Map(sample.map((m) => [m.id, m])), [sample]);
 
@@ -159,9 +162,27 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       if (!r) return false;
       setSample(r.got);
       setTotal(r.total);
-      setResult(propose(r.got));
+      setResult(propose(r.got, undefined, r.groups ? groupOf(r.groups) : {}));
+      setGrouping(r.groups ? 'done' : 'idle');
       return true;
     });
+
+  // After a scan, Claude gathers its company senders into broad groups (only their domains and names are sent). Until it
+  // answers, or if it can't, the suggestions stay sender by sender, so a scan never waits on it or breaks because of it.
+  const group = async (got: MessageSummary[], total: number) => {
+    const senders = sendersOf(got);
+    if (!senders.length) return;
+    const id = ++groupRun.current;
+    setGrouping('busy');
+    const res = await fetch('/api/scan/group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ senders }) }).catch(() => null);
+    if (res?.status === 401) return onSignedOut();
+    const groups: Grouping | undefined = res?.ok ? (await res.json()).groups : undefined;
+    if (id !== groupRun.current) return; // a newer scan started meanwhile, so this answer is about old mail
+    if (!groups?.length) return setGrouping('failed');
+    setResult(propose(got, undefined, groupOf(groups)));
+    setGrouping('done');
+    saveResult({ total, got, groups });
+  };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
   const fetchBatch = async (batch: string[]): Promise<MessageSummary[]> => {
@@ -177,6 +198,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   };
 
   const scan = async () => {
+    groupRun.current++;
+    setGrouping('idle');
     setPhase('scanning');
     setWaiting(false);
     setError('');
@@ -289,10 +312,13 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setSample(got);
     setResult(propose(got));
     setPhase('done');
+    group(got, all);
   };
 
   const resume = () => {
     if (!saved) return;
+    groupRun.current++;
+    setGrouping('idle');
     const s = saved;
     setSaved(null);
     setPhase('scanning');
@@ -411,6 +437,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               {phase === 'done' && <button className="btn btnGhost btnSmall" onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Rescan</button>}
             </span>
           </div>
+          {grouping === 'busy' && <p className={`muted ${styles.unfit}`}><span className="spinner" />Grouping senders into labels…</p>}
+          {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.</p>}
           <ul className={`card ${styles.list}`}>
             {cats.map((c) => {
               const on = keptKey(c.key);
@@ -425,7 +453,14 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                   <button className={styles.keep} aria-pressed={on} aria-label={`Pick ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
                   {isOpen && (
                     <div className={styles.panel}>
-                      <p className="muted">{c.topSenders.join(' · ')}</p>
+                      {/* A group lists its companies, each a search of its own, so one can still be looked at (or marked To Delete) alone. */}
+                      {c.parts ? (
+                        <div className={styles.parts}>
+                          {c.parts.map((p) => <button key={p.q} className="chip" onClick={() => onSearch(p.q)}>{p.name}<small>{p.count.toLocaleString()}</small></button>)}
+                        </div>
+                      ) : (
+                        <p className="muted">{c.topSenders.join(' · ')}</p>
+                      )}
                       {draft?.key === c.key ? (
                         <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
                           <input className="field" autoFocus value={draft.value} maxLength={40} aria-label="Name" onChange={(e) => setDraft({ key: c.key, value: e.target.value })} />

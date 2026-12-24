@@ -34,7 +34,7 @@ export function About({ onClose }: { onClose: () => void }) {
         <h3 className="eyebrow">Your Mail</h3>
         <p>It only adds and removes its own labels. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
-        <p>No AI and no outside services. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser. Nothing is stored on a server.</p>
+        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser. Nothing is stored on a server.</p>
       </div>
     </Sheet>
   );

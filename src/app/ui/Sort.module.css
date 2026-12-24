@@ -13,6 +13,9 @@
 /* Category rows: the name opens details, the circle on the right keeps it. */
 .list { overflow: hidden; margin-bottom: 10px; }
 .unfit { margin: 0 4px 10px; }
+/* The companies in a group: tap one to see all its mail. */
+.parts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.parts small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .list li { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); transition: background 0.15s; }
 .list li:last-child { border-bottom: 0; }
 .list li.on { background: color-mix(in srgb, var(--lichen) 45%, var(--card)); }

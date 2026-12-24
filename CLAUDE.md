@@ -19,7 +19,7 @@ don't want gets a "To Delete" label and you delete it yourself in Gmail.
 ## Plan
 1. Sign-in, safe wrapper, inbox list with filters (done).
    Phase 2 scan and categories, one category per email (done). Phase 3 labeling is built: Label tab, undo, To Delete. "Review" is a search (every email with no Cleanser label), never a label.
-2. Categories screen and "Scan Sample" proposing categories from sender, Gmail categories, and unsubscribe headers (no AI).
+2. Categories screen and "Scan Sample" proposing categories from sender, Gmail categories, and unsubscribe headers. After a scan, Claude (Haiku, `src/app/api/scan/group`) groups company senders into broad labels from their domain and display name only; never subjects, bodies, or personal addresses. Without it, suggestions stay one per sender.
 3. Rules, "Label Now" with preview and Undo, "To Review" and "To Delete" labels, all nested under one parent label.
 4. Later: Gmail filters for new mail.
 Scope is `gmail.modify` (never the full-access scope). Writes are only batchModify of our own `Label_` ids and labels under `Cleanser/`; the wrapper refuses system labels such as TRASH, SPAM, and INBOX.

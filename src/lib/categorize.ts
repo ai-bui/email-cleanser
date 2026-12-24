@@ -1,17 +1,21 @@
-// Turns a sample of emails into proposed categories. No AI and no outside service: it only looks at things Gmail
-// already tells us (its own tabs, the unsubscribe header, the sender, a few subject words).
+// Turns a sample of emails into proposed categories from things Gmail already tells us (its own tabs, the unsubscribe
+// header, the sender, a few subject words). Senders can also be gathered into broad groups that Claude suggested from
+// their domains alone (see group.ts); without those, each busy sender is its own category.
 import type { MessageSummary } from './gmail.ts';
+import type { GroupOf } from './group.ts';
 
 export type Category = {
   key: string;
   name: string;
   /** A Gmail search that finds this category across the whole mailbox, so a rule can reuse it later. */
   q: string;
-  kind: 'builtin' | 'sender' | 'subject';
+  kind: 'builtin' | 'group' | 'sender' | 'subject';
   count: number;
   share: number; // fraction of the sample, 0 to 1
   ids: string[]; // sample emails in it, newest first
   topSenders: string[];
+  /** For a group, each company in it with how many scanned emails it sent, busiest first. */
+  parts?: { name: string; q: string; count: number }[];
 };
 
 export type Proposal = { categories: Category[]; sampleSize: number; unmatched: number };
@@ -36,6 +40,8 @@ const BUILTIN: Builtin[] = [
 
 // Everyone's mail comes from these, so grouping by domain would lump unrelated people together.
 const WEBMAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'aol.com', 'msn.com', 'proton.me', 'protonmail.com']);
+/** A personal address (Gmail, Outlook, and the like) rather than a company's. */
+export const isPersonal = (domain: string) => WEBMAIL.has(domain);
 const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu']);
 
 /** The company-level domain: "mail.amazon.com" becomes "amazon.com". Close enough for sorting mail. */
@@ -65,18 +71,20 @@ export function subjectTemplate(subject: string): { key: string; name: string; q
   return { key: `subject:${s.slice(0, 80)}`, name, q: `subject:(${parts.map((x) => `"${x}"`).join(' ')})` };
 }
 
-/** What a sender is grouped under, as a Gmail query and a readable name. */
-export function senderGroup(m: MessageSummary): { key: string; q: string; name: string } {
+/** What a sender is grouped under, as a Gmail query and a readable name: its broad group when it has one, otherwise itself. */
+export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: string; q: string; name: string } {
   const domain = rootDomain(m.fromAddress);
+  if (groups[domain]) return groups[domain];
   if (WEBMAIL.has(domain)) return { key: `from:${m.fromAddress}`, q: `from:${m.fromAddress}`, name: `From ${m.fromName}` };
   return { key: `from:${domain}`, q: `from:${domain}`, name: `From ${titleCase(domain.split('.')[0])}` };
 }
 
 /**
  * Every email lands in exactly one category, the most specific one that fits, so the counts add up to the sample.
- * Order: a busy sender, then a repeated subject pattern, then receipts, then mailing lists, then Gmail's tabs, then age.
+ * Order: a busy group or sender, then a repeated subject pattern, then receipts, then mailing lists, then Gmail's tabs, then age.
  */
-export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
+export function propose(sample: MessageSummary[], now = Date.now(), groupMap: GroupOf = {}): Proposal {
+  const senderOf = (m: MessageSummary) => senderGroup(m, groupMap);
   const n = sample.length;
   const sorted = [...sample].sort((a, b) => b.date - a.date);
   const byId = new Map(sample.map((m) => [m.id, m]));
@@ -84,7 +92,7 @@ export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
   // Which senders are busy enough for their own category, judged on the whole sample before anything is claimed.
   const groups = new Map<string, { name: string; q: string; count: number }>();
   for (const m of sorted) {
-    const g = senderGroup(m);
+    const g = senderOf(m);
     const cur = groups.get(g.key) ?? { name: g.name, q: g.q, count: 0 };
     cur.count++;
     groups.set(g.key, cur);
@@ -97,7 +105,7 @@ export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
   const template = new Map<string, ReturnType<typeof subjectTemplate>>();
   const tgroups = new Map<string, { name: string; q: string; count: number }>();
   for (const m of sorted) {
-    if (busy.has(senderGroup(m).key)) continue;
+    if (busy.has(senderOf(m).key)) continue;
     const t = subjectTemplate(m.subject);
     template.set(m.id, t);
     if (!t) continue;
@@ -113,9 +121,9 @@ export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
   const claimed = new Map<string, { key: string; name: string; q: string; kind: Category['kind']; ids: string[] }>();
   const unmatched: string[] = [];
   for (const m of sorted) {
-    const g = senderGroup(m);
+    const g = senderOf(m);
     let hit: { key: string; name: string; q: string; kind: Category['kind'] } | undefined;
-    if (busy.has(g.key)) hit = { key: g.key, name: g.name, q: g.q, kind: 'sender' };
+    if (busy.has(g.key)) hit = { key: g.key, name: g.name, q: g.q, kind: g.key.startsWith('group:') ? 'group' : 'sender' };
     else if (template.get(m.id) && busyT.has(template.get(m.id)!.key)) {
       const t = template.get(m.id)!;
       hit = { key: t.key, name: t.name, q: t.q, kind: 'subject' };
@@ -139,10 +147,25 @@ export function propose(sample: MessageSummary[], now = Date.now()): Proposal {
       tally.set(name, (tally.get(name) ?? 0) + 1);
     }
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
-    return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders };
+    return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
   });
   categories.sort((a, b) => b.count - a.count);
   return { categories, sampleSize: n, unmatched: unmatched.length };
+}
+
+/** The companies inside a group, each with its own search, so one of them can still be looked at on its own. */
+function partsOf(mail: MessageSummary[]): NonNullable<Category['parts']> {
+  const by = new Map<string, { count: number; names: Map<string, number> }>();
+  for (const m of mail) {
+    const domain = rootDomain(m.fromAddress);
+    const cur = by.get(domain) ?? { count: 0, names: new Map() };
+    cur.count++;
+    cur.names.set(m.fromName, (cur.names.get(m.fromName) ?? 0) + 1);
+    by.set(domain, cur);
+  }
+  return [...by]
+    .map(([domain, v]) => ({ name: [...v.names].sort((a, b) => b[1] - a[1])[0][0], q: `from:${domain}`, count: v.count }))
+    .sort((a, b) => b.count - a.count);
 }
 
 /** `size` ids chosen at random, so the sample covers the mailbox (up to 20,000 emails) and not only the newest mail. */
@@ -156,6 +179,6 @@ export function pickSample<T>(ids: T[], size: number, random: () => number = Mat
   return a.slice(0, k);
 }
 
-
-/** Lower wins when an email fits several kept categories: your own category, then a sender, a repeated subject, receipts, lists, Gmail's tabs, and age. */
-export const rankOf = (key: string): number => (key.startsWith('custom:') ? -1 : key.startsWith('from:') ? 0 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key));
+/** Lower wins when an email fits several kept categories: your own category, then a sender, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
+export const rankOf = (key: string): number =>
+  key.startsWith('custom:') ? -1 : key.startsWith('from:') ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);

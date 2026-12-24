@@ -1,4 +1,5 @@
 import type { MessageSummary } from '@/lib/gmail';
+import type { Grouping } from '@/lib/group';
 
 // A scan in progress, kept in the browser's database (IndexedDB) because thousands of emails are too big for the
 // small storage the rest of the app uses. It lets a scan that was cut off carry on instead of starting over.
@@ -32,7 +33,7 @@ async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRe
 
 // The last finished scan, so its suggestions are still there after the phone closes the app. Kept for a week, since
 // they describe patterns in your mail rather than exact counts.
-export type SavedResult = { savedAt: number; total: number; got: MessageSummary[] };
+export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping };
 const WEEK = 7 * DAY;
 
 export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, 'result'));
