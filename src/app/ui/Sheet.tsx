@@ -43,6 +43,10 @@ if (typeof window !== 'undefined') {
 export function Sheet({ title, banner, onClose, onBack, actions, children }: { title?: React.ReactNode; banner?: React.ReactNode; onClose: () => void; onBack?: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
   const close = useRef(onClose);
   close.current = onClose;
+  // The phone's Back steps back like the sheet's own Back button when it has one (an email opened from a list returns
+  // to that list), and only closes the sheet when it doesn't.
+  const back = useRef(onBack);
+  back.current = onBack;
   const panel = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -100,7 +104,7 @@ export function Sheet({ title, banner, onClose, onBack, actions, children }: { t
   }, []);
 
   useEffect(() => {
-    const mine = () => close.current();
+    const mine = () => (back.current ?? close.current)();
     stack.push(mine);
     hold();
     document.body.style.overflow = 'hidden';
