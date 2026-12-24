@@ -2,11 +2,12 @@
 
 /* Signed-out landing: a tall forest at night, then three promises and the one button. */
 .login { max-width: 480px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
-.loginScene { position: relative; height: min(58dvh, 440px); flex: none; }
-.loginHead { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 2px 14px rgba(0, 0, 0, 0.2); position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 44px); max-width: 480px; margin: 0 auto; padding: 0 28px; color: #f4f1e6; }
-.loginHead h1 { margin-top: 18px; font-size: 42px; font-weight: 600; line-height: 1; }
-.loginHead p { margin: 10px 0 0; font-size: 16px; color: rgba(244, 241, 230, 0.76); max-width: 260px; }
-.loginBody { padding: 24px 24px calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 18px; }
+.loginScene { position: relative; height: 190px; flex: none; }
+.loginHead { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 2px 14px rgba(0, 0, 0, 0.2); position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 28px); max-width: 480px; margin: 0 auto; padding: 0 24px; color: #fffdf5; }
+.brandRow { display: flex; align-items: center; gap: 12px; }
+.loginHead h1 { font-size: 34px; font-weight: 600; line-height: 1; }
+.loginHead p { margin: 10px 0 0 2px; font-size: 16px; color: #fffdf5; text-shadow: 0 1px 3px rgba(0, 40, 80, 0.45); }
+.loginBody { padding: 24px 24px calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 24px; }
 .promises { display: grid; gap: 16px; }
 .promises li { display: flex; gap: 14px; align-items: flex-start; }
 .promises svg { flex: none; margin-top: 1px; color: var(--needle); }

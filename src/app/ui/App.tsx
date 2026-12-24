@@ -73,7 +73,7 @@ export function App() {
     setKept(loadRules().length);
   }, []);
 
-  useSkyBar(me ? TABS.find((t) => t.id === tab)!.mood : 'sunset');
+  useSkyBar(me ? TABS.find((t) => t.id === tab)!.mood : 'day');
 
   const load = useCallback(async (query: string, label: string, page?: string) => {
     const id = ++run.current;
@@ -165,10 +165,9 @@ export function App() {
     const err = typeof window !== 'undefined' ? new URLSearchParams(location.search).get('error') : null;
     return (
       <main className={styles.login}>
-        <div className={styles.loginScene}><Scene seed="welcome" mood="sunset" height={250} depth={1.3} /></div>
+        <div className={styles.loginScene}><Scene seed="welcome" mood="day" height={146} depth={0.5} /></div>
         <div className={styles.loginHead}>
-          <Logo size={52} />
-          <h1 className="serif">Email Cleanser</h1>
+          <div className={styles.brandRow}><Logo size={44} /><h1 className="serif">Email Cleanser</h1></div>
           <p>Sort Gmail into tidy labels.</p>
         </div>
         <div className={styles.loginBody}>

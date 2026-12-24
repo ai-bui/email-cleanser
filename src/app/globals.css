@@ -110,13 +110,15 @@ ul { list-style: none; margin: 0; padding: 0; }
 .art-twinkle { animation: twinkle 3s ease-in-out infinite; }
 .art-drift { animation: drift 24s ease-in-out infinite alternate; }
 .art-sway { animation: sway 11s ease-in-out infinite alternate; }
-.art-breathe { transform-box: fill-box; transform-origin: center; animation: breathe 6s ease-in-out infinite alternate; }
+.art-breathe { transform-box: fill-box; transform-origin: center; animation: breathe 4s ease-in-out infinite alternate; }
+.art-bob { animation: bob 9s ease-in-out infinite alternate; }
 .art-fly { animation: fly 16s linear infinite; }
 .art-flap { transform-box: fill-box; transform-origin: 50% 100%; animation: flap 0.7s ease-in-out infinite alternate; }
 @keyframes twinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
-@keyframes drift { from { transform: translateX(-9px); } to { transform: translateX(9px); } }
+@keyframes drift { from { transform: translateX(-12px); } to { transform: translateX(12px); } }
 @keyframes sway { from { transform: translateX(-7px); opacity: 0.55; } to { transform: translateX(7px); opacity: 0.85; } }
-@keyframes breathe { from { transform: scale(0.94); opacity: 0.8; } to { transform: scale(1.08); opacity: 1; } }
+@keyframes breathe { from { transform: scale(0.8); opacity: 0.6; } to { transform: scale(1.25); opacity: 1; } }
+@keyframes bob { from { transform: translateY(2px); } to { transform: translateY(-3px); } }
 @keyframes fly { 0% { transform: translateX(55px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateX(-80px); opacity: 0; } }
 @keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(0.35); } }
 @media (prefers-reduced-motion: reduce) { .art * { animation: none !important; } }

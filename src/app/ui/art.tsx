@@ -122,32 +122,48 @@ function hills(r: () => number, base: number, amp: number, bottom: number) {
 }
 
 /**
- * A mountain range from a handful of peaks, with the face away from the light in shadow and snow on the tallest tops.
- * The shadow and snow are clipped to the range, so neighboring peaks overlap cleanly.
+ * A mountain range that doesn't look like a row of triangles: slopes curve (steep near the top, easing out at the foot),
+ * each peak has a steeper side and a gentler one, and the tall middle peak has shoulders on both sides. The face away
+ * from the light is in shadow and the tallest tops have snow. Shadow and snow are clipped to the range.
  */
 function mountains(r: () => number, base: number, amp: number, bottom: number, lightX: number) {
-  const n = 4 + Math.floor(r() * 2);
+  const sc = amp / 21; // slopes grow with the height, so a taller picture is the same range stretched up, not a wider one
+  type Peak = { x: number; h: number; s: number; sl: number; sr: number };
+  const peak = (x: number, h: number, s: number): Peak => ({ x, h, s: s * sc, sl: 0.75 + r() * 0.5, sr: 0.75 + r() * 0.5 });
+  // The middle peak sits right of the title and clear of the sun or moon; a lower peak and two shoulders fill out the
+  // range. Nothing sits on the left edge, so no peak is ever cut in half there.
+  const peaks: Peak[] = [
+    peak(150, amp * 1.15, 0.62),
+    peak(124, amp * 0.74, 0.6),
+    peak(177, amp * 0.62, 0.58),
+    peak(72, amp * 0.9, 0.66),
+    peak(262 + r() * 20, amp * (0.55 + r() * 0.2), 0.6),
+  ];
   // Any peak close to the sun or moon is kept low, so the light sits in a dip instead of on a summit.
-  const peaks = Array.from({ length: n }, (_, i) => {
-    const x = -20 + (i + 0.2 + r() * 0.6) * (340 / n);
-    const h = amp * (0.5 + r() * 0.5);
-    return { x, h: Math.abs(x - lightX) < 50 ? amp * 0.36 : h, s: 0.5 + r() * 0.35 };
-  });
-  const at = (x: number) => Math.max(amp * 0.12, ...peaks.map((p) => p.h - Math.abs(x - p.x) * p.s));
+  for (const q of peaks) if (Math.abs(q.x - lightX) < 40) q.h = Math.min(q.h, amp * 0.3);
+  const at = (x: number) =>
+    Math.max(
+      amp * 0.12,
+      ...peaks.map((q) => {
+        const d = x - q.x;
+        const run = q.h / (q.s * (d < 0 ? q.sl : q.sr));
+        return q.h * Math.pow(Math.max(0, 1 - Math.abs(d) / run), 1.3);
+      }),
+    );
   let range = `M-4,${bottom}`;
-  for (let x = -4; x <= 304; x += 2) range += `L${f(x)},${f(base - at(x) + (r() - 0.5) * amp * 0.025)}`;
+  for (let x = -4; x <= 304; x += 2) range += `L${f(x)},${f(base - at(x) + (r() - 0.5) * amp * 0.03)}`;
   range += `L304,${bottom}Z`;
   let shade = '';
   let snow = '';
-  for (const p of peaks) {
-    const top = base - p.h;
-    const dir = lightX > p.x ? -1 : 1; // shadow falls on the side away from the light
-    const run = p.h / p.s;
-    shade += `M${f(p.x)},${f(top)}L${f(p.x + dir * run * 0.08)},${f(top + p.h * 0.4)}L${f(p.x - dir * run * 0.04)},${f(top + p.h * 0.7)}L${f(p.x + dir * run * 0.1)},${f(bottom)}L${f(p.x + dir * run * 1.2)},${f(bottom)}Z`;
-    if (p.h < amp * 0.72) continue;
-    const sd = p.h * 0.3;
-    const sr = sd / p.s;
-    snow += `M${f(p.x)},${f(top - 1)}L${f(p.x - sr)},${f(top + sd)}L${f(p.x - sr * 0.55)},${f(top + sd * 0.7)}L${f(p.x - sr * 0.2)},${f(top + sd * 1.05)}L${f(p.x + sr * 0.15)},${f(top + sd * 0.62)}L${f(p.x + sr * 0.5)},${f(top + sd * 0.92)}L${f(p.x + sr)},${f(top + sd)}Z`;
+  for (const q of peaks) {
+    const top = base - q.h;
+    const dir = lightX > q.x ? -1 : 1; // shadow falls on the side away from the light
+    const run = q.h / q.s;
+    shade += `M${f(q.x)},${f(top)}L${f(q.x + dir * run * 0.08)},${f(top + q.h * 0.4)}L${f(q.x - dir * run * 0.05)},${f(top + q.h * 0.7)}L${f(q.x + dir * run * 0.1)},${f(bottom)}L${f(q.x + dir * run * 1.2)},${f(bottom)}Z`;
+    if (q.h < amp * 0.85) continue;
+    const sd = q.h * 0.28;
+    const sr = sd / q.s;
+    snow += `M${f(q.x)},${f(top - 1)}L${f(q.x - sr)},${f(top + sd)}L${f(q.x - sr * 0.55)},${f(top + sd * 0.7)}L${f(q.x - sr * 0.2)},${f(top + sd * 1.05)}L${f(q.x + sr * 0.15)},${f(top + sd * 0.62)}L${f(q.x + sr * 0.5)},${f(top + sd * 0.92)}L${f(q.x + sr)},${f(top + sd)}Z`;
   }
   return { range, shade, snow };
 }
@@ -195,9 +211,10 @@ function puffy(x: number, y: number, s: number) {
   return { body: [bit(0, 0, 17, 4), bit(-10, -3, 8, 5.5), bit(-2, -6, 10, 8), bit(8, -3.5, 8.5, 6), bit(16, -0.5, 6, 3.2), bit(-17, 0, 5, 2.8)], shade: [bit(0, 2, 17, 3), bit(9, 1, 9, 3)] };
 }
 
-/** A wisp of high cloud: one long, thin, curving streak. */
-function wisp(x: number, y: number, w: number, bend: number) {
-  return `M${f(x)},${f(y)}C${f(x + w * 0.3)},${f(y - bend)} ${f(x + w * 0.65)},${f(y + bend * 0.7)} ${f(x + w)},${f(y - bend * 0.3)}`;
+/** A streak of high cloud: two stacked, pointed-ended slivers of different lengths, like cloud pulled out by the wind. */
+function wisp(x: number, y: number, w: number, h: number) {
+  const sliver = (sx: number, sy: number, sw: number, sh: number) => `M${f(sx)},${f(sy)}Q${f(sx + sw * 0.5)},${f(sy - sh)} ${f(sx + sw)},${f(sy)}Q${f(sx + sw * 0.5)},${f(sy + sh * 0.55)} ${f(sx)},${f(sy)}Z`;
+  return sliver(x, y, w, h) + sliver(x + w * 0.22, y + h * 1.5, w * 0.6, h * 0.7);
 }
 
 /**
@@ -222,7 +239,8 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   // the peaks, and the ground is drawn from its own fixed seed so it never changes with the seed or the mood.
   const ox = 215;
   const t = rng('spruce-forest');
-  const oy = sunset ? y(56) : Math.max(22, horizon * 0.5);
+  // The tall sign-in picture is mostly title, so its sun sits low, to the right of the tagline.
+  const oy = sunset ? y(56) : Math.max(22, horizon * (H > 120 ? 0.78 : 0.5));
   const or = m.orbR * Math.max(1, k * 0.9);
 
   const range = mountains(t, y(66), 42 * k, H + 2, ox);
@@ -235,10 +253,11 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   const stars = night ? Array.from({ length: Math.round(H / 4) }, () => [r() * 300, r() * horizon, 0.25 + r() * 0.5, 0.25 + r() * 0.55] as const) : [];
   // Clouds and birds stay between the title and the account button, so they never sit behind either.
   // Day has a mix: a couple of lumpy cumulus and some long wisps of high cloud. Sunset has only the wisps, lit warm.
-  const clouds = mood === 'day' ? ([[118 + r() * 16, horizon * (0.78 + r() * 0.08), 0.8 + r() * 0.2], [240 + r() * 6, horizon * (0.84 + r() * 0.06), 0.5 + r() * 0.15]] as const) : [];
-  const wisps = mood === 'night' ? [] : [[88 + r() * 10, horizon * ((tall ? 0.74 : 0.52) + r() * 0.06), 44 + r() * 12, 2.2], [150 + r() * 10, horizon * ((tall ? 0.82 : 0.62) + r() * 0.06), 34 + r() * 10, 1.8], ...(tall ? [[30 + r() * 20, horizon * (0.9 + r() * 0.05), 40 + r() * 12, 1.6]] : [])] as const;
+  const clouds = mood === 'day' && !tall ? ([[118 + r() * 16, horizon * (0.78 + r() * 0.08), 0.8 + r() * 0.2], [240 + r() * 6, horizon * (0.84 + r() * 0.06), 0.5 + r() * 0.15]] as const) : [];
+  // One wisp sits right of the title. The tall sign-in picture has no clouds or birds: its text fills the sky.
+  const wisps = night || tall ? [] : ([[160 + r() * 6, horizon * (0.4 + r() * 0.04), 34 + r() * 6, 1.5]] as const);
   const wispColor = sunset ? '#ffc9a0' : '#ffffff';
-  const birds = night ? [] : Array.from({ length: 3 }, (_, i) => [128 + i * 20 + r() * 6, horizon * (0.3 + r() * 0.12) + i * 2, 2 + r() * 1.5] as const);
+  const birds = night || tall ? [] : Array.from({ length: 3 }, (_, i) => [128 + i * 20 + r() * 6, horizon * ((tall ? 0.5 : 0.3) + r() * 0.12) + i * 2, 2 + r() * 1.5] as const);
   const rim = { fill: 'none', stroke: m.rim[0], strokeOpacity: m.rim[1], strokeLinecap: 'round' as const };
 
   return (
@@ -257,7 +276,6 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
           <stop offset="1" stopColor="#5ef0b0" stopOpacity="0" />
         </linearGradient>
         {/* The moon's crescent is cut out, so the aurora shows through where the shadow is. */}
-        <filter id={`b${id}`} x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="0.45" /></filter>
         <mask id={`c${id}`}>
           <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill="#fff" />
           <circle cx={f(ox + or * 0.42)} cy={f(oy - or * 0.22)} r={f(or * 0.86)} fill="#000" />
@@ -274,12 +292,12 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
       )}
       {stars.map(([sx, sy, s, o], i) => <circle key={i} className="art-twinkle" style={{ animationDuration: `${f(2 + (i % 5) * 0.9)}s`, animationDelay: `-${f((i * 0.7) % 4)}s` }} cx={f(sx)} cy={f(sy)} r={f(s)} fill="#f4f1e4" opacity={f(o)} />)}
       <circle className={sunset ? 'art-breathe' : undefined} cx={f(ox)} cy={f(oy)} r={f(or * (sunset ? 5 : 4))} fill={`url(#g${id})`} />
-      <circle cx={f(ox)} cy={f(oy)} r={f(or)} fill={m.orb} mask={night ? `url(#c${id})` : undefined} />
-      {wisps.map(([wx, wy, w, bend], i) => <path key={`w${i}`} className="art-drift" style={{ animationDuration: `${30 + i * 7}s` }} d={wisp(wx, wy, w, bend)} fill="none" stroke={wispColor} strokeWidth={f(0.9 - i * 0.12)} strokeLinecap="round" opacity={sunset ? 0.6 : 0.55} filter={`url(#b${id})`} />)}
+      <circle className={sunset ? 'art-bob' : undefined} cx={f(ox)} cy={f(oy)} r={f(or)} fill={m.orb} mask={night ? `url(#c${id})` : undefined} />
+      {wisps.map(([wx, wy, w, bend], i) => <path key={`w${i}`} className="art-drift" style={{ animationDuration: `${30 + i * 7}s` }} d={wisp(wx, wy, w, bend)} fill={wispColor} opacity={sunset ? 0.55 : 0.6} />)}
       {clouds.map(([cx, cy, s], i) => {
         const c = puffy(cx, cy, s);
         return (
-          <g key={i} className="art-drift" style={{ animationDuration: `${22 + i * 9}s` }} filter={`url(#b${id})`}>
+          <g key={i} className="art-drift" style={{ animationDuration: `${22 + i * 9}s` }}>
             {c.shade.map(([ex, ey, rx, ry], j) => <ellipse key={`s${j}`} cx={f(ex)} cy={f(ey)} rx={f(rx)} ry={f(ry)} fill="#9fbdd8" opacity="0.6" />)}
             {c.body.map(([ex, ey, rx, ry], j) => <ellipse key={j} cx={f(ex)} cy={f(ey)} rx={f(rx)} ry={f(ry)} fill="#fff" opacity="0.94" />)}
           </g>
@@ -314,7 +332,7 @@ export function Scene({ seed, mood = 'day', height = 90, depth = 1 }: { seed: st
   );
 }
 
-/** The app mark: a letter in front of a lone spruce. */
+/** The app mark: one spruce, lit on the left and shaded on the right, on a dark tile. */
 export function Logo({ size = 36 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
   return (
@@ -326,9 +344,9 @@ export function Logo({ size = 36 }: { size?: number }) {
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />
-      <path d="M31 6 L36.5 14.5 H34 L38.5 21.5 H35.5 L40 29 H22 L26.5 21.5 H23.5 L28 14.5 H25.5 Z" fill="#b9cc84" />
-      <rect x="8" y="20" width="27" height="19" rx="3.5" fill="#f2efe4" />
-      <path d="M9.5 22 L21.5 31 L33.5 22" fill="none" stroke="#1d4a3c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M24 6 L30 15 H27.5 L33.5 24 H30 L37 34 H11 L18 24 H14.5 L20.5 15 H18 Z" fill="#c4d78e" />
+      <path d="M24 6 L30 15 H27.5 L33.5 24 H30 L37 34 H24 Z" fill="#8fae5c" />
+      <rect x="22" y="34" width="4" height="7" rx="1" fill="#f2efe4" />
     </svg>
   );
 }
