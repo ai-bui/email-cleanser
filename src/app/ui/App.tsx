@@ -322,7 +322,7 @@ export function App() {
 
         {sorted.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Email Cleanser Labels<Info text="Labels this app added to your mail. Review is mail with none of them yet." /></h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Labels From This App<Info text="Labels this app added to your mail. Review is mail with none of them yet." /></h3>
             <div className={styles.piles}>
               <button className={`${styles.pile} ${!labelId && q === REVIEW ? styles.pileOn : ''}`} onClick={() => search(REVIEW)}>
                 <Blaze name="Review" size={12} />
@@ -340,7 +340,7 @@ export function App() {
 
         {userLabels.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Your Labels</h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Your Labels In Gmail</h3>
             <div className={styles.chips}>
               {userLabels.map((l) => (
                 <button key={l.id} className={chip(labelId === l.id)} onClick={() => pick(l.id)}>{l.name}</button>

@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan a sample of your emails. Bigger scans are more thorough but take longer. A sample is picked at random, so each scan is a fresh look. Check Only Unlabeled Mail to skip what youA sample is picked at random from all your mail, so each scan is a fresh look.rsquo;ve already labeled. It suggests labels based on who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan a random sample of your mail. Bigger scans are more thorough but take longer. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions come from who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>
@@ -18,7 +18,15 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Apply Labels</b>
-          <p>On the Apply tab, preview your picks, then apply them to your real emails. You can undo any recent run from the same tab. Check Label New Mail Too to keep labeling mail as it arrives.</p>
+          <p>On the Apply tab, preview your picks, then apply them. A label goes on all matching mail, not just the sample. Each email keeps one label from this app: mail with an older one moves to the new one, unless you check Only Unlabeled Mail. Undo any apply from Recent Runs.</p>
+        </li>
+        <li>
+          <b>Label New Mail</b>
+          <p>Check Label New Mail Too before applying, and the app makes a Gmail filter for each label. New mail gets the label as it arrives, even with this app closed. The filters are listed under Filters Created From This App.</p>
+        </li>
+        <li>
+          <b>Remove Labels and Filters</b>
+          <p>On the Apply tab, Remove under Labels From This App or Your Labels In Gmail takes that label off every email. The label stays in Gmail&rsquo;s list, and you can undo it. Removing one of this app&rsquo;s labels also removes its filter. Remove under Filters Created From This App stops new mail getting that label; emails that already have it keep it.</p>
         </li>
       </ol>
       <p className={styles.tip}><ShieldIcon /><span><b>Never Deletes.</b> This app never deletes anything. To clean up, open a label in Gmail and delete its emails there.</span></p>

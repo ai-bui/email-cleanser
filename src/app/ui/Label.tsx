@@ -383,8 +383,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
         {error && <p className="error">{error}</p>}
         {runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
         <Filters filters={filters} onRemove={setFilterAsk} />
-        <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />
-        <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />
+        <OnMail title="Labels From This App" labels={onMail} onRemove={setRemoveAsk} />
+        <OnMail title="Your Labels In Gmail" labels={yours} onRemove={setRemoveAsk} />
         {asks}
       </section>
     );
@@ -449,8 +449,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied }
       {error && <p className="error">{error}</p>}
       {!busy && !plan && runs.length > 0 && <Runs runs={runs} onUndo={setUndoAsk} onForget={setForgetAsk} />}
       {!busy && !plan && <Filters filters={filters} onRemove={setFilterAsk} />}
-      {!busy && !plan && <OnMail title="From This App" labels={onMail} onRemove={setRemoveAsk} />}
-      {!busy && !plan && <OnMail title="Yours In Gmail" labels={yours} onRemove={setRemoveAsk} />}
+      {!busy && !plan && <OnMail title="Labels From This App" labels={onMail} onRemove={setRemoveAsk} />}
+      {!busy && !plan && <OnMail title="Your Labels In Gmail" labels={yours} onRemove={setRemoveAsk} />}
       {asks}
     </section>
   );

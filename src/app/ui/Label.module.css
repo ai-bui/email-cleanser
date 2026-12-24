@@ -24,7 +24,7 @@
 .runs > h3 { margin: 0 2px 8px; }
 .runsHead h3 { margin: 0; }
 .runsHead { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 2px 6px; }
-/* On Your Mail: one row per label, with its button on the right. */
+/* Labels and filters on the Apply tab: one row each, with its button on the right. */
 .plain li { display: flex; align-items: center; gap: 8px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--line); }
 .plain li:last-child { border-bottom: 0; }
 .plain li span { flex: 1; min-width: 0; }
