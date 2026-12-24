@@ -44,3 +44,6 @@ export const UndoIcon = () => (
 export const BoxIcon = () => (
   <svg {...base} width={18} height={18}><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8Z" /><path d="M3 4h18v4H3z" /><path d="M10 12h4" /></svg>
 );
+export const InfoIcon = () => (
+  <svg {...base}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.2" /><circle cx="12" cy="7.9" r="0.6" fill="currentColor" /></svg>
+);

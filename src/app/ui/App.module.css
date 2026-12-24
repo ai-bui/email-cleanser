@@ -22,8 +22,18 @@
 .search input::placeholder { color: var(--faint); }
 
 .caption { margin: 0 2px 8px; }
+/* The small key above each group of filters: an icon, then what the row holds. */
+.key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chips + .key, .piles + .key { margin-top: 8px; }
+.key svg { width: 15px; height: 15px; flex: none; }
+.keyGmail { display: grid; color: #1c5f9e; }
+.info { display: grid; place-items: center; padding: 0; margin-left: 2px; border: 0; background: none; color: var(--faint); }
+.info svg { width: 16px; height: 16px; }
+.info[aria-expanded='true'] { color: var(--spruce); }
+/* Sits under the heading, full width, so the key row doesn't wrap around it. */
+.hint { flex-basis: 100%; margin: 2px 0 0; font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.4; color: var(--muted); }
 
-/* The categories this app made, as cards of one fixed size: color mark, name on one line, count under it. */
+/* The groups this app made, as cards of one fixed size: color mark, name on one line, count under it. */
 .piles { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 14px; padding: 2px 16px 6px; scrollbar-width: none; }
 .piles::-webkit-scrollbar { display: none; }
 .pile { flex: none; width: 150px; height: 56px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0 12px; text-align: left; display: flex; align-items: center; gap: 10px; transition: border-color 0.15s, background 0.15s; }

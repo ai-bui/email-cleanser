@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { CategoriesIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { CategoriesIcon, InfoIcon, MailIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
 import { Label } from './Label';
 import { SignedOut, TO_DELETE, gather, markToDelete, undoRun, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
@@ -65,6 +65,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; run?: Run } | null>(null);
   const [open, setOpen] = useState<Detail | null>(null);
   const [menu, setMenu] = useState(false);
+  const [hint, setHint] = useState<'gmail' | 'ours' | null>(null); // which key's explanation is open
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
 
@@ -207,6 +208,13 @@ export function App() {
     else groups.push({ name: g, items: [m] });
   }
   const current = TABS.find((t) => t.id === tab)!;
+  // The small (i) beside a key's heading opens a one-line explanation under it.
+  const info = (id: 'gmail' | 'ours', text: string) => (
+    <>
+      <button className={styles.info} aria-label="What is this?" aria-expanded={hint === id} onClick={() => setHint(hint === id ? null : id)}><InfoIcon /></button>
+      {hint === id && <p className={styles.hint} role="note">{text}</p>}
+    </>
+  );
 
   return (
     <main className={styles.page}>
@@ -229,9 +237,16 @@ export function App() {
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
         </form>
 
+        <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><span className={styles.keyGmail}><MailIcon /></span>Gmail Defaults{info('gmail', 'Gmail\u2019s own tabs and filters, like Promotions and Unread. Gmail sorts these for you.')}</h3>
+        <div className={styles.chips}>
+          {QUICK.map((c) => (
+            <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => search(c.q)}>{c.name}</button>
+          ))}
+        </div>
+
         {sorted.length > 0 && (
           <>
-            <h3 className={`eyebrow ${styles.caption}`}>Groups</h3>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><Logo size={16} bare />Email Cleanser Labels{info('ours', 'Labels this app added to your mail. Each one comes from a group you kept.')}</h3>
             <div className={styles.piles}>
               <button className={`${styles.pile} ${!labelId && q === reviewQ ? styles.pileOn : ''}`} onClick={() => search(reviewQ)}>
                 <Blaze name="Review" size={12} />
@@ -247,14 +262,16 @@ export function App() {
           </>
         )}
 
-        <div className={styles.chips}>
-          {QUICK.map((c) => (
-            <button key={c.name} className={chip(!labelId && q === c.q)} onClick={() => search(c.q)}>{c.name}</button>
-          ))}
-          {userLabels.map((l) => (
-            <button key={l.id} className={chip(labelId === l.id)} onClick={() => pick(l.id)}>{l.name}</button>
-          ))}
-        </div>
+        {userLabels.length > 0 && (
+          <>
+            <h3 className={`eyebrow ${styles.caption} ${styles.key}`}><TagIcon />Your Labels</h3>
+            <div className={styles.chips}>
+              {userLabels.map((l) => (
+                <button key={l.id} className={chip(labelId === l.id)} onClick={() => pick(l.id)}>{l.name}</button>
+              ))}
+            </div>
+          </>
+        )}
 
         {error && <p className="error">{error}</p>}
         <div className={styles.countRow}>
