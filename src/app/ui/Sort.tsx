@@ -211,6 +211,8 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
     const seen = new Set(got.map((m) => m.id));
     let next = finished.size;
     let failed = false;
+    // Each save writes everything read so far, so big scans save less often to keep a phone smooth: every 500 emails, or every 2,000 past 10,000.
+    const every = ids.length > 10000 ? 80 : 20;
     // The two workers can be at different batches, so only the unbroken run of finished ones counts as safely read.
     const state = () => {
       let safe = 0;
@@ -235,7 +237,7 @@ export function Sort({ rev, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail
         finished.add(at);
         setProgress({ done: got.length, of: ids.length });
         live.current = state();
-        if (finished.size % 20 === 0) saveScan(live.current);
+        if (finished.size % every === 0) saveScan(live.current);
       }
     };
     try {
