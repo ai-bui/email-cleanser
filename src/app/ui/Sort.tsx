@@ -59,6 +59,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [form, setForm] = useState<CustomDef | 'new' | null>(null);
   const [packs, setPacks] = useState(false);
   const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
+  // For now, how Gmail treated the scan so far, shown under its progress, to trace a slow scan. Take out once scans are quick.
+  const [trace, setTrace] = useState({ batches: 0, roundMs: 0, serverMs: 0, calls: 0, turnedAway: 0, slowestMs: 0, gapMs: 0, reason: '' });
   const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
   const [grouping, setGrouping] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle'); // Claude gathering senders into groups
@@ -247,10 +249,13 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const out: MessageSummary[] = [];
     let want = batch;
     for (let attempt = 0; ; attempt++) {
+      const sent = Date.now();
       const res = await fetch(`/api/scan/batch?ids=${want.join(',')}`).catch(() => null); // null: the connection dropped
       if (res?.status === 401) throw new SignedOut();
       if (res?.ok) {
-        const j: { messages: MessageSummary[]; missed?: string[] } = await res.json();
+        const j: { messages: MessageSummary[]; missed?: string[]; stats?: { ms: number; calls: number; turnedAway: number; slowestMs: number; reason: string } } = await res.json();
+        const st = j.stats;
+        if (st) setTrace((t) => ({ ...t, batches: t.batches + 1, roundMs: t.roundMs + (Date.now() - sent), serverMs: t.serverMs + st.ms, calls: t.calls + st.calls, turnedAway: t.turnedAway + st.turnedAway, slowestMs: Math.max(t.slowestMs, st.slowestMs), reason: st.reason || t.reason }));
         out.push(...j.messages);
         want = j.missed ?? [];
         if (!want.length) { setWaiting(false); return out; }
@@ -320,9 +325,14 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
     // A batch waits for its start time on the beat. Being turned away stretches the beat a little for the rest of the scan.
-    let gap = (BATCH / PER_SECOND) * 1000;
+    const base = (BATCH / PER_SECOND) * 1000;
+    let gap = base;
+    setTrace({ batches: 0, roundMs: 0, serverMs: 0, calls: 0, turnedAway: 0, slowestMs: 0, gapMs: gap, reason: '' });
     let beat = Date.now();
-    const slower = () => { gap = Math.min(gap * 1.5, 4000); };
+    // Slows down while Gmail is turning emails away, and speeds back up after each batch that went through cleanly.
+    const slower = () => { gap = Math.min(gap * 1.5, 4000); setTrace((t) => ({ ...t, gapMs: gap })); };
+    let busy = false;
+    const onBusy = () => { busy = true; slower(); };
     const worker = async () => {
       while (next < batches.length && !pause.current && !failed) {
         const at = next++;
@@ -331,7 +341,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         await sleep(start - Date.now());
         if (pause.current) break; // paused during the wait: this batch was never read, so it is read on resume
         try {
-          for (const m of await fetchBatch(batches[at], slower)) {
+          busy = false;
+          const batchMail = await fetchBatch(batches[at], onBusy);
+          if (!busy && gap > base) { gap = Math.max(base, gap / 1.5); setTrace((t) => ({ ...t, gapMs: gap })); }
+          for (const m of batchMail) {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
             got.push(m);
@@ -423,6 +436,13 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
               </p>
               {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
+              {/* For now: how Gmail is treating the scan, to trace a slow one. Take out once scans are quick. */}
+              {trace.batches > 0 && (
+                <p className={styles.trace}>
+                  {trace.batches} batches · {(trace.roundMs / trace.batches / 1000).toFixed(1)}s each, {(trace.serverMs / trace.batches / 1000).toFixed(1)}s on the server · {trace.calls} Gmail calls, {trace.turnedAway} turned away · slowest {(trace.slowestMs / 1000).toFixed(1)}s · gap {(trace.gapMs / 1000).toFixed(1)}s
+                  {trace.reason && <><br />{trace.reason}</>}
+                </p>
+              )}
               {/* The scan runs in this page, so it stops if the app is closed; what it read so far is saved and can be resumed. */}
               <p className={styles.lede}>Keep this screen open until it finishes. If you leave, you can pick up where it stopped.</p>
               {progress.of > 0 && (
