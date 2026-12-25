@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_JUNK, pickSample, propose, rankOf, rootDomain, senderGroup, toDeleteRule } from '../src/lib/categorize.ts';
+import { DEFAULT_JUNK, applyMerges, joinQ, pickSample, propose, rankOf, rootDomain, senderGroup, toDeleteRule } from '../src/lib/categorize.ts';
 import type { MessageSummary } from '../src/lib/gmail.ts';
 
 const NOW = Date.UTC(2026, 11, 1);
@@ -143,4 +143,31 @@ test('To Delete is made of rows: short-lived mail goes in even when opened, send
 
   // With every row off there's nothing to label, so its search is empty.
   assert.equal(propose([promo], NOW, {}, { opts: DEFAULT_JUNK, dropped: ['promotions'] }).categories.find((c) => c.kind === 'delete')!.q, '');
+});
+
+test('a merged suggestion joins the row it went into, and a merge that cannot hold shows it again', () => {
+  const cat = (key: string, name: string, count: number, extra: object = {}) => ({ key, name, q: `from:${key}`, kind: 'sender' as const, count, share: count / 100, ids: [`${key}1`], topSenders: [name], ...extra });
+  const shop = cat('shop', 'Shopping', 30, { parts: [{ name: 'Amazon', q: 'from:amazon.com', count: 30 }] });
+  const deals = cat('deals', 'Local Deals', 10);
+  const bank = cat('bank', 'Banking', 20);
+  const nameOf = (c: { name: string }) => c.name;
+
+  const r = applyMerges([shop, deals, bank], { deals: 'shop' }, nameOf);
+  assert.deepEqual(r.cats.map((c) => c.key), ['shop', 'bank']); // Local Deals is no longer a row of its own
+  const merged = r.cats[0];
+  assert.equal(merged.count, 40);
+  assert.deepEqual(merged.ids, ['shop1', 'deals1']);
+  assert.equal(merged.q, '(from:shop) OR (from:deals)');
+  assert.deepEqual(merged.parts!.map((p) => p.name), ['Amazon', 'Local Deals']);
+  assert.deepEqual(r.into.get('shop'), [{ key: 'deals', name: 'Local Deals', count: 10, q: 'from:deals' }]);
+
+  // Into one of your own labels (not a suggestion): it leaves the list and is listed under that label.
+  const own = applyMerges([shop, deals], { deals: 'custom:a' }, nameOf, ['custom:a']);
+  assert.deepEqual(own.cats.map((c) => c.key), ['shop']);
+  assert.equal(own.into.get('custom:a')![0].q, 'from:deals');
+
+  // A target that's gone, one that's merged itself, or To Delete can't hold a merge: those suggestions stay.
+  assert.deepEqual(applyMerges([shop, deals], { deals: 'nowhere' }, nameOf).cats.map((c) => c.key), ['shop', 'deals']);
+  assert.deepEqual(applyMerges([shop, deals, bank], { deals: 'shop', shop: 'bank' }, nameOf).cats.map((c) => c.key), ['deals', 'bank']);
+  assert.equal(joinQ(['a']), 'a');
 });

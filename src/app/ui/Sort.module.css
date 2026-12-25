@@ -102,3 +102,9 @@
 .foldList button:active { background: var(--mist); }
 .foldList span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foldUndo { color: var(--muted); }
+.parts svg { width: 14px; height: 14px; margin-left: 2px; color: var(--faint); }
+/* "1 merged in" under a row's name, tappable, and the list it opens. */
+.mergedLink { color: var(--needle); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.foldList li.mergedRow { display: flex; align-items: center; gap: 12px; padding: 10px 4px; }
+.mergedRow span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 500; }
+.mergedRow small { color: var(--muted); font-size: 12.5px; font-weight: 400; }

@@ -292,3 +292,43 @@ export function pickSample<T>(ids: T[], size: number, random: () => number = Mat
 /** Lower wins when an email fits several kept categories: your own category, then To Delete, then a sender, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
 export const rankOf = (key: string): number =>
   key.startsWith('custom:') ? -1 : key === 'delete' ? -0.5 : key.startsWith('from:') ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);
+
+/** Gmail searches joined into one: any of them matches. */
+export const joinQ = (qs: string[]) => (qs.length === 1 ? qs[0] : qs.map((q) => `(${q})`).join(' OR '));
+
+/** A suggestion merged into another row: it leaves the list, and its mail counts under the row it joined. */
+export type MergedIn = { key: string; name: string; count: number; q: string };
+
+/**
+ * Applies merges (a suggestion's key to the key of the row it joined). A merged suggestion drops out of the list, and its
+ * emails, share, senders, and search are added to the row it joined, so one pick labels both. A merge only holds while its
+ * target is a row in the list and not itself merged, so a stale one just shows the suggestion again. `extraTargets` are
+ * rows that aren't suggestions (your own labels). `into` says what joined each row, for undoing it.
+ */
+export function applyMerges(cats: Category[], merges: Record<string, string>, nameOf: (c: Category) => string, extraTargets: string[] = []) {
+  const alive = new Set([...cats.map((c) => c.key), ...extraTargets]);
+  const aims = (c: Category) => c.kind !== 'delete' && !!merges[c.key] && merges[c.key] !== c.key && alive.has(merges[c.key]);
+  const aimed = new Set(cats.filter(aims).map((c) => c.key));
+  const gone = cats.filter((c) => aims(c) && !aimed.has(merges[c.key]));
+  const goneKeys = new Set(gone.map((c) => c.key));
+  const into = new Map<string, MergedIn[]>();
+  for (const c of gone) into.set(merges[c.key], [...(into.get(merges[c.key]) ?? []), { key: c.key, name: nameOf(c), count: c.count, q: c.q }]);
+
+  const out = cats.filter((c) => !goneKeys.has(c.key)).map((c): Category => {
+    const more = gone.filter((m) => merges[m.key] === c.key);
+    if (!more.length) return c;
+    const parts = c.parts || more.some((m) => m.parts)
+      ? [...(c.parts ?? [{ name: nameOf(c), q: c.q, count: c.count }]), ...more.flatMap((m) => m.parts ?? [{ name: nameOf(m), q: m.q, count: m.count }])].sort((a, b) => b.count - a.count)
+      : undefined;
+    return {
+      ...c,
+      count: c.count + more.reduce((t, m) => t + m.count, 0),
+      share: c.share + more.reduce((t, m) => t + m.share, 0),
+      ids: [...c.ids, ...more.flatMap((m) => m.ids)],
+      q: joinQ([c.q, ...more.map((m) => m.q)]),
+      topSenders: [...new Set([...c.topSenders, ...more.flatMap((m) => m.topSenders)])].slice(0, 3),
+      ...(parts ? { parts } : {}),
+    };
+  });
+  return { cats: out, into };
+}

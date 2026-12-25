@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
-import { DEFAULT_JUNK, pickSample, propose, toDeleteRule, type JunkOptions, type ShortKind } from '@/lib/categorize';
+import { DEFAULT_JUNK, applyMerges, joinQ, pickSample, propose, toDeleteRule, type JunkOptions, type ShortKind } from '@/lib/categorize';
 import { groupOf, patternsOf, sendersOf, type Grouping, type Sorted } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
@@ -12,14 +12,14 @@ import { CustomRule } from './CustomRule';
 import { FoldButton } from './FoldButton';
 import { Info } from './Info';
 import { when } from './format';
-import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, PencilIcon, PlusIcon, RescanIcon } from './icons';
+import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, CloseIcon, PencilIcon, PlusIcon, RescanIcon } from './icons';
 import { Check } from './Check';
-import { OFFLINE, PARENT, SignedOut, TO_DELETE, countedLabels, errorOf, gather, isOurs, without } from './labeling';
+import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadResult, loadScan, saveResult, saveScan, updateResult, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
-import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, saveSetting, loadCustom, loadFlag, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveNames, saveRules, type SavedRule } from './rules';
+import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, saveSetting, loadCustom, loadFlag, loadMerges, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveMerges, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
@@ -66,7 +66,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [scannedAt, setScannedAt] = useState(0); // when the suggestions on screen were made
   const [appliedAt, setAppliedAt] = useState(0); // the newest apply, which may have labeled what they suggest
   const [deleteAsk, setDeleteAsk] = useState<CustomDef | null>(null);
-  const [fold, setFold] = useState<{ c: Category; onMail: string[] } | null>(null); // the suggestion being merged into another label
+  const [merges, setMerges] = useState<Record<string, string>>({}); // suggestions merged into another row, by key
+  const [fold, setFold] = useState<Category | null>(null); // the suggestion choosing which label to merge into
+  const [mergedView, setMergedView] = useState<{ key: string; name: string } | null>(null); // the row whose merged-in labels are showing
+  const [mergeAsk, setMergeAsk] = useState<{ src: Category; target: { key: string; name: string } } | null>(null);
   useKeepAwake(phase === 'scanning');
   const pause = useRef(false);
   const groupRun = useRef(0); // lets a new scan ignore a grouping answer for the one before it
@@ -78,6 +81,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   useEffect(() => {
     setRules(loadRules());
     setNames(loadNames());
+    setMerges(loadMerges());
     setCustoms(loadCustom());
     setOnlyNew(loadFlag(SCAN_UNLABELED, true));
     setFindJunk(loadFlag(SCAN_TO_DELETE, true));
@@ -116,18 +120,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const keptKey = (key: string) => rules.some((r) => r.key === key);
   const close = () => { setOpen(null); setDraft(null); };
 
-  // Merging is a rename to another label's name: two picks with one name fill one Gmail label when applied, so the
-  // mail of both ends up under it. Labels already on your mail are offered too, found when the list opens.
-  const openFold = async (c: Category) => {
-    setFold({ c, onMail: [] });
-    try {
-      const onMail = (await countedLabels()).filter((l) => isOurs(l.name) && l.name !== TO_DELETE).map((l) => l.name.replace(`${PARENT}/`, ''));
-      setFold((f) => (f?.c.key === c.key ? { ...f, onMail } : f));
-    } catch (e) {
-      if (e instanceof SignedOut) onSignedOut(); // any other failure just leaves the on-mail labels out of the list
-    }
-  };
-
   const rename = (c: Category, raw: string) => {
     const name = cleanName(raw);
     const next = { ...names };
@@ -143,7 +135,67 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setDraft(null);
   };
 
-  const cats = result?.categories ?? [];
+  // Merged suggestions have left the list, and their mail counts under the row they joined (`into` says what joined each).
+  const { cats, into } = applyMerges(result?.categories ?? [], merges, nameOf, customs.map((d) => `custom:${d.id}`));
+  const customQ = (d: CustomDef) => joinQ([buildQuery(d), ...(into.get(`custom:${d.id}`) ?? []).map((m) => m.q)]);
+
+  // Rewrites the picks a merge touched: a pick that joined another row goes, and the row it joined carries both searches.
+  const refreshPicks = (next: Record<string, string>, touched: string[]) => {
+    const view = applyMerges(result?.categories ?? [], next, nameOf, customs.map((d) => `custom:${d.id}`));
+    const catQ = new Map(view.cats.map((c) => [c.key, c.q]));
+    const joined = new Set([...view.into.values()].flat().map((m) => m.key));
+    const picks = loadRules().flatMap((r) => {
+      if (joined.has(r.key)) return [];
+      if (!touched.includes(r.key)) return [r];
+      const d = customs.find((x) => `custom:${x.id}` === r.key);
+      const want = d ? joinQ([buildQuery(d), ...(view.into.get(r.key) ?? []).map((m) => m.q)]) : catQ.get(r.key);
+      return [want ? { ...r, q: want } : r];
+    });
+    saveRules(picks);
+    setRules(picks);
+  };
+
+  const doMerge = (src: Category, target: { key: string; name: string }) => {
+    const next = { ...merges };
+    for (const [k, t] of Object.entries(next)) if (t === src.key) next[k] = target.key; // what joined it follows it
+    next[src.key] = target.key;
+    setMerges(next);
+    saveMerges(next);
+    // A picked suggestion carries its pick to the row it joined.
+    if (keptKey(src.key) && !keptKey(target.key)) saveRules([...loadRules(), { key: target.key, name: target.name, q: '' }]);
+    refreshPicks(next, [src.key, target.key]);
+  };
+
+  const undoMerge = (srcKey: string) => {
+    const next = { ...merges };
+    const target = next[srcKey];
+    delete next[srcKey];
+    setMerges(next);
+    saveMerges(next);
+    refreshPicks(next, [target]);
+  };
+
+  // "2 merged in" under a row's name: tapping it lists what joined, each with its own Undo. A span rather than a button,
+  // since it sits inside the row's button, so its tap is kept from also opening the row.
+  const mergedLink = (key: string, name: string) => {
+    const count = into.get(key)?.length ?? 0;
+    if (!count) return null;
+    return <> · <span role="button" className={styles.mergedLink} onClick={(e) => { e.stopPropagation(); setMergedView({ key, name }); }}>{count} merged in</span></>;
+  };
+
+  // What joined a row, as chips that undo the merge when tapped.
+  const mergedChips = (key: string) => {
+    const list = into.get(key);
+    if (!list?.length) return null;
+    return (
+      <>
+        <h4 className={`eyebrow ${styles.panelHead}`}>Merged In · Tap To Undo</h4>
+        <div className={styles.parts}>
+          {list.map((m) => <button key={m.key} className="chip" aria-label={`Undo merge of ${m.name}`} onClick={() => undoMerge(m.key)}>{m.name}<small>{m.count.toLocaleString()}</small><CloseIcon /></button>)}
+        </div>
+      </>
+    );
+  };
   const allKept = cats.length > 0 && cats.every((c) => keptKey(c.key));
   // These two buttons sit in the Suggested list, so they only touch the suggestions.
   const setAll = (on: boolean) => {
@@ -169,7 +221,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   // Picks or drops a label you wrote, the same way as a suggested one.
   const toggleCustom = (d: CustomDef) => {
     const key = `custom:${d.id}`;
-    const next = keptKey(key) ? rules.filter((r) => r.key !== key) : [...rules, { key, name: d.name, q: buildQuery(d) }];
+    const next = keptKey(key) ? rules.filter((r) => r.key !== key) : [...rules, { key, name: d.name, q: customQ(d) }];
     setRules(next);
     saveRules(next);
   };
@@ -179,7 +231,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const nextDefs = customs.some((c) => c.id === def.id) ? customs.map((c) => (c.id === def.id ? def : c)) : [...customs, def];
     setCustoms(nextDefs);
     saveCustom(nextDefs);
-    const rule = { key: `custom:${def.id}`, name: def.name, q: buildQuery(def) };
+    const rule = { key: `custom:${def.id}`, name: def.name, q: customQ(def) };
     const nextRules = keptKey(rule.key) ? rules.map((r) => (r.key === rule.key ? rule : r)) : [...rules, rule];
     setRules(nextRules);
     saveRules(nextRules);
@@ -410,7 +462,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
 
   // A label's share of what was scanned ranks the suggestions honestly; a whole-mailbox count from a sample would be a guess.
   const percent = (f: number) => (f < 0.01 ? 'Under 1%' : `${Math.round(f * 100)}%`);
-  const cat = open?.kind === 'cat' ? result?.categories.find((c) => c.key === open.key) : undefined;
+  const cat = open?.kind === 'cat' ? cats.find((c) => c.key === open.key) : undefined;
   const row = open?.kind === 'row' ? result?.categories.find((c) => c.kind === 'delete')?.rows?.find((r) => r.key === open.key) : undefined;
   // The emails a sheet lists: a whole suggestion's, or one To Delete row's.
   const listing = cat ? { title: nameOf(cat), ids: cat.ids } : row ? { title: row.name, ids: row.ids } : undefined;
@@ -425,9 +477,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         <div className={`card ${styles.hero}`}>
           {thinking ? (
             <>
-              <h2 className="serif">Grouping Your Senders…</h2>
+              <h2 className="serif">Sorting Your Emails…</h2>
               <div className="progress"><div style={{ width: '100%' }} /></div>
-              <p className="muted"><span className="spinner" />Claude is sorting companies into labels.</p>
+              <p className="muted"><span className="spinner" />Claude is sorting your emails into labels.</p>
             </>
           ) : phase === 'scanning' ? (
             <>
@@ -515,7 +567,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       {error && <p className="error">{error}</p>}
       {/* Brings back the scan card, so a new scan can be run. These suggestions stay until it starts. */}
       {phase === 'done' && !thinking && (
-        <button className={`btn btnWide ${styles.rescan}`} onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><RescanIcon /> Rescan</button>
+        <button className={`btn btnSoft btnWide ${styles.rescan}`} onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><RescanIcon /> Rescan</button>
       )}
 
       <div className={styles.head}>
@@ -530,12 +582,13 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <li key={d.id} className={keptKey(`custom:${d.id}`) ? styles.on : ''}>
                 <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(d.id)}>
                   <Blaze name={d.name} />
-                  <span className={styles.text}><b>{d.name}</b><small>{describe(d)}</small></span>
+                  <span className={styles.text}><b>{d.name}</b><small>{describe(d)}{mergedLink(`custom:${d.id}`, d.name)}</small></span>
                   <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                 </button>
                 <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Pick ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
                 {isOpen && (
                   <div className={styles.panel}>
+                    {mergedChips(`custom:${d.id}`)}
                     <div className={`${styles.actions} ${styles.three}`}>
                       <button className="btn btnSoft btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
                       <button className="btn btnSoft btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
@@ -549,8 +602,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         </ul>
       )}
       <div className={styles.tools}>
-        <button className="btn" onClick={() => setForm('new')}><PlusIcon /> New Label</button>
-        <button className="btn" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
+        <button className="btn btnSoft" onClick={() => setForm('new')}><PlusIcon /> New Label</button>
+        <button className="btn btnSoft" onClick={() => setPacks(true)}><BoxIcon /> Starter Packs</button>
       </div>
 
       {result && !thinking && (
@@ -573,7 +626,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 <li key={c.key} className={`${on ? styles.on : ''} ${c.kind === 'delete' ? styles.junkRow : ''}`}>
                   <button className={styles.main} aria-expanded={isOpen} onClick={() => flip(c.key)}>
                     <Blaze name={nameOf(c)} />
-                    <span className={styles.text}><b>{nameOf(c)}</b><small>{percent(c.share)} of scanned mail</small></span>
+                    <span className={styles.text}><b>{nameOf(c)}</b><small>{percent(c.share)} of scanned mail{mergedLink(c.key, nameOf(c))}</small></span>
                     <span className={`${styles.chev} ${isOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span>
                   </button>
                   <button className={styles.keep} aria-pressed={on} disabled={!c.q} aria-label={`Pick ${nameOf(c)}`} onClick={() => toggle(c)}><span><CheckIcon size={16} /></span></button>
@@ -612,6 +665,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                           <p className="muted">{c.topSenders.join(' · ')}</p>
                         </>
                       )}
+                      {c.kind !== 'delete' && mergedChips(c.key)}
                       {draft?.key === c.key ? (
                         <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
                           <input className="field" autoFocus value={draft.value} maxLength={40} aria-label="Name" onChange={(e) => setDraft({ key: c.key, value: e.target.value })} />
@@ -624,7 +678,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                           <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                           {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>}
-                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => openFold(c)}>Merge Into…</button>}
+                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setFold(c)}>Merge Into…</button>}
                         </div>
                       )}
                     </div>
@@ -670,23 +724,48 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       )}
 
       {fold && (() => {
-        const c = fold.c;
-        // Your own labels first, then the other suggestions, then labels already on your mail; each name once.
-        const choices = [...new Set([...customs.map((d) => d.name), ...cats.filter((x) => x.kind !== 'delete' && x.key !== c.key).map(nameOf), ...fold.onMail])].filter((n) => n && n !== nameOf(c));
-        const into = (name: string) => { rename(c, name); setFold(null); };
+        const c = fold;
+        // Your own labels first, then the other suggestions on the list.
+        const choices = [...customs.map((d) => ({ key: `custom:${d.id}`, name: d.name })), ...cats.filter((x) => x.kind !== 'delete' && x.key !== c.key).map((x) => ({ key: x.key, name: nameOf(x) }))];
         return (
           <Sheet title="Merge Into Another Label" onClose={() => setFold(null)}>
-            <p className={`muted ${styles.foldNote}`}>Mail from <b>{nameOf(c)}</b> goes under the label you pick when you apply. Nothing changes until then.</p>
+            <p className={`muted ${styles.foldNote}`}>Mail from <b>{nameOf(c)}</b> goes under the label you pick, and {nameOf(c)} leaves this list. You&rsquo;ll be asked to confirm.</p>
             <ul className={styles.foldList}>
-              {names[c.key] && <li><button className={styles.foldUndo} onClick={() => into('')}><Blaze name={c.name} size={12} /><span>Back to {c.name}</span></button></li>}
-              {choices.map((n) => (
-                <li key={n}><button onClick={() => into(n)}><Blaze name={n} size={12} /><span>{n}</span></button></li>
+              {choices.map((t) => (
+                <li key={t.key}><button onClick={() => { setFold(null); setMergeAsk({ src: c, target: t }); }}><Blaze name={t.name} size={12} /><span>{t.name}</span></button></li>
               ))}
             </ul>
-            {!choices.length && <p className="muted">No other labels yet. Pick or make another label, then merge this one into it.</p>}
+            {!choices.length && <p className="muted">No other labels yet. Make another label first, then merge this one into it.</p>}
           </Sheet>
         );
       })()}
+      {mergedView && (() => {
+        const list = into.get(mergedView.key) ?? [];
+        return (
+          <Sheet title={`Merged Into ${mergedView.name}`} onClose={() => setMergedView(null)}>
+            <p className={`muted ${styles.foldNote}`}>Their mail counts under {mergedView.name}, and one pick labels all of it. Undo puts one back on the list.</p>
+            <ul className={styles.foldList}>
+              {list.map((m) => (
+                <li key={m.key} className={styles.mergedRow}>
+                  <Blaze name={m.name} size={12} />
+                  <span>{m.name}<small>{m.count.toLocaleString()} {m.count === 1 ? 'email' : 'emails'}</small></span>
+                  <button className="btn btnSoft btnSmall" onClick={() => { undoMerge(m.key); if (list.length === 1) setMergedView(null); }}>Undo</button>
+                </li>
+              ))}
+            </ul>
+            {!list.length && <p className="muted">Nothing is merged in.</p>}
+          </Sheet>
+        );
+      })()}
+      {mergeAsk && (
+        <Confirm
+          title={`Merge ${nameOf(mergeAsk.src)}?`}
+          body={`${nameOf(mergeAsk.src)} joins ${mergeAsk.target.name}: its ${mergeAsk.src.count.toLocaleString()} scanned ${mergeAsk.src.count === 1 ? 'email' : 'emails'} count there, and one pick labels both. Nothing changes in Gmail until you apply. You can undo it from ${mergeAsk.target.name}'s row.`}
+          action="Merge"
+          onCancel={() => setMergeAsk(null)}
+          onConfirm={() => { const m = mergeAsk; setMergeAsk(null); doMerge(m.src, m.target); }}
+        />
+      )}
       {deleteAsk && (
         <Confirm
           title={`Delete ${deleteAsk.name}?`}

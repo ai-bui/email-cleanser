@@ -38,6 +38,17 @@ export const loadNames = (): Record<string, string> => {
 };
 export const saveNames = (names: Record<string, string>) => localStorage.setItem(mine(NAMES), JSON.stringify(names));
 
+// Suggestions merged into another label, keyed by the suggestion's key, with the key of the row it joined.
+const MERGES = 'cleanser.merges';
+export const loadMerges = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(mine(MERGES)) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+export const saveMerges = (merges: Record<string, string>) => localStorage.setItem(mine(MERGES), JSON.stringify(merges));
+
 // An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
 // How far it got is in the run saved under the same `at`.
 // `q` is the label's search, and `filters` says to make a Gmail filter from it once the labeling is done.
