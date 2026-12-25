@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Blaze, Logo, Scene, type MoodName } from './art';
 import { when } from './format';
-import { ArrowIcon, CheckIcon, MailIcon, PlusIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
+import { ArrowIcon, CheckIcon, CloseIcon, MailIcon, PlusIcon, SearchIcon, ShieldIcon, TagIcon, UndoIcon } from './icons';
 import { cleanName } from '@/lib/customRule';
 import { Info } from './Info';
 import { Label } from './Label';
@@ -373,7 +373,13 @@ export function App() {
   const viewLabel = labels.find((l) => l.id === labelId);
   const viewName = labelId
     ? short(viewLabel?.name ?? 'Label')
-    : !q ? 'All Mail' : q === REVIEW ? 'Review' : QUICK.find((c) => c.q === q)?.name ?? `“${q}”`;
+    : !q ? 'All Mail' : q === REVIEW ? 'Review' : QUICK.find((c) => c.q === q)?.name ?? 'Search Results';
+  // A typed search (or one sent from another tab) rather than a filter or label, so clearing the box ends it.
+  const searching = !labelId && !!q && q !== REVIEW && !QUICK.some((c) => c.q === q);
+  const clearSearch = () => {
+    setTyped('');
+    if (searching) setQ('');
+  };
   // Label All works on any search or label shown, but not on all mail at once.
   const allQuery = labelId ? (viewLabel ? `label:"${viewLabel.name}"` : '') : query;
   const toDeleteId = labels.find((l) => l.name === TO_DELETE)?.id ?? madeId.current;
@@ -411,6 +417,7 @@ export function App() {
         <form className={styles.search} onSubmit={(e) => { e.preventDefault(); setLabelId(''); setQ(typed.trim()); }}>
           <SearchIcon />
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
+          {(typed || searching) && <button type="button" className={styles.clear} aria-label="Clear Search" onClick={clearSearch}><CloseIcon /></button>}
         </form>
 
         {/* Mail is the first tab but the last step, so someone new is pointed to where sorting starts. */}

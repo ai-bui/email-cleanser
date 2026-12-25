@@ -20,6 +20,9 @@
 .search:focus-within { box-shadow: 0 0 0 2px var(--needle), var(--shadow); }
 .search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); }
 .search input::placeholder { color: var(--faint); }
+/* Clears the box, and ends a typed search so the list goes back to All Mail. */
+.clear { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: -8px; border: 0; border-radius: 50%; background: none; color: var(--faint); }
+.clear:active { background: var(--mist); }
 
 .caption { margin: 0 2px 8px; }
 /* The small key above each row of filters. */
