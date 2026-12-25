@@ -109,6 +109,7 @@ export async function gmailFetch<T>(
   query: Record<string, string | string[]> = {},
   doFetch: Fetch = fetch,
   body?: string,
+  retry = true, // false hands a refusal straight back, for a caller that paces itself and retries later
 ): Promise<T> {
   assertSafe(method, path, body);
   const params = new URLSearchParams();
@@ -118,7 +119,7 @@ export async function gmailFetch<T>(
   if (body) headers['Content-Type'] = 'application/json';
   for (let attempt = 0; ; attempt++) {
     const res = await slot(() => doFetch(`${API}${path}${qs}`, { method, headers, body }));
-    if (res.status === 429 && attempt < TRIES - 1) {
+    if (retry && res.status === 429 && attempt < TRIES - 1) {
       await sleep(300 * 2 ** attempt + Math.random() * 200); // the pause is outside the slot, so others can use it
       continue;
     }
@@ -127,7 +128,7 @@ export async function gmailFetch<T>(
       // Gmail also has a per-minute budget, and it answers 403 "Quota exceeded" when a scan spends it too fast. That
       // clears on its own, so wait a little longer than for a 429, then report it as "busy" so the app can slow down.
       if (res.status === 403 && /quota exceeded|rateLimitExceeded/i.test(text)) {
-        if (attempt < 2) {
+        if (retry && attempt < 2) {
           await sleep(2000 * 2 ** attempt + Math.random() * 500);
           continue;
         }
@@ -234,8 +235,13 @@ export async function summaries(token: string, ids: string[], doFetch: Fetch = f
  * Like `summaries`, but one email Gmail won't give right now doesn't sink the rest: emails it turned away come back as
  * `missed` to be asked for again, and emails deleted since the scan listed them are left out. Signed out still throws.
  */
-export async function summariesSettled(token: string, ids: string[], doFetch: Fetch = fetch): Promise<{ messages: MessageSummary[]; missed: string[] }> {
-  const got = await Promise.allSettled(ids.map((id) => gmailFetch<RawMessage>(token, 'GET', `/messages/${id}`, { format: 'metadata', metadataHeaders: META }, doFetch)));
+export async function summariesSettled(token: string, ids: string[], doFetch: Fetch = fetch, spacingMs = 0): Promise<{ messages: MessageSummary[]; missed: string[] }> {
+  // Gmail turns away a rush of requests even when the minute's total is low, so each starts a little after the one
+  // before it, and a refused one isn't retried here: it comes back as `missed` and the page asks again after a pause.
+  const got = await Promise.allSettled(ids.map(async (id, i) => {
+    if (spacingMs) await sleep(i * spacingMs);
+    return gmailFetch<RawMessage>(token, 'GET', `/messages/${id}`, { format: 'metadata', metadataHeaders: META }, doFetch, undefined, false);
+  }));
   const messages: MessageSummary[] = [];
   const missed: string[] = [];
   got.forEach((r, i) => {

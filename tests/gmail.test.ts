@@ -257,3 +257,10 @@ test('a batch keeps what it read: a deleted email is left out and one Gmail turn
   const signedOut = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
   await assert.rejects(summariesSettled('t', ['a'], signedOut));
 });
+
+test('a caller that paces itself gets a refusal straight back instead of the app retrying it', async () => {
+  let calls = 0;
+  const busy = (async () => ((calls++), new Response('{}', { status: 429 }))) as unknown as typeof fetch;
+  await assert.rejects(gmailFetch('t', 'GET', '/messages/a', {}, busy, undefined, false));
+  assert.equal(calls, 1);
+});

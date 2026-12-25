@@ -27,7 +27,7 @@ export const GET = (req: NextRequest) =>
       }
       return res;
     };
-    const out = await summariesSettled(t, ids, counted);
+    const out = await summariesSettled(t, ids, counted, 70); // about 14 emails a second, evenly
     stats.ms = Date.now() - began;
     console.log('scan batch', ids.length, JSON.stringify(stats));
     return { ...out, stats };

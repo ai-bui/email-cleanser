@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan 1,000 emails picked at random from all your mail; it takes about a minute. Check Only Unlabeled Mail to skip mail this app already labeled. Check Suggest To Delete to gather mail that looks safe to delete, like old unread promotions, into its own To Delete suggestion; tap Change to pick how old and see the exact Gmail search. Suggestions come from who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan 500 emails picked at random from all your mail; it takes under a minute. Check Only Unlabeled Mail to skip mail this app already labeled. Check Suggest To Delete to gather mail that looks safe to delete, like old unread promotions, into its own To Delete suggestion; tap Change to pick how old and see the exact Gmail search. Suggestions come from who sent each email and what kind it is.</p>
         </li>
         <li>
           <b>Pick Labels</b>

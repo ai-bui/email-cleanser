@@ -25,13 +25,13 @@ import styles from './Sort.module.css';
 
 // Google caps each account at 6,000 Gmail units a minute for this app, and reading an email costs 5, so 20 emails a
 // second at most; past that, Gmail turns requests away until the minute clears. So the scan reads one batch at a time,
-// on a steady beat of 18 a second, which leaves room for listing the mailbox and the rest of the app.
+// on a steady beat of 15 a second, which leaves room for listing the mailbox (spent in the same minute) and for retries.
 const BATCH = 25;
-const PER_SECOND = 18;
+const PER_SECOND = 15;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// Suggestions need a sender to make up about half a percent of the sample, which reading everything barely improves
-// on, so every scan reads 1,000 emails drawn from the whole mailbox: under a minute, with no size to choose.
-const SAMPLE = 1000;
+// Suggestions need a sender to make up about 1% of the sample (5 emails), which reading far more barely improves
+// on, so every scan reads 500 emails drawn from the whole mailbox: under a minute, with no size to choose.
+const SAMPLE = 500;
 
 // A suggestion's emails, or one To Delete row's.
 type Open = { kind: 'cat' | 'row'; key: string };
@@ -329,7 +329,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     let gap = base;
     setTrace({ batches: 0, roundMs: 0, serverMs: 0, calls: 0, turnedAway: 0, slowestMs: 0, gapMs: gap, reason: '' });
     let beat = Date.now();
-    // Slows down while Gmail is turning emails away, and speeds back up after each batch that went through cleanly.
+    // Slows down fast when Gmail turns emails away, and speeds back up slowly after clean batches, so it settles near the limit instead of bouncing off it.
     const slower = () => { gap = Math.min(gap * 1.5, 4000); setTrace((t) => ({ ...t, gapMs: gap })); };
     let busy = false;
     const onBusy = () => { busy = true; slower(); };
@@ -343,7 +343,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         try {
           busy = false;
           const batchMail = await fetchBatch(batches[at], onBusy);
-          if (!busy && gap > base) { gap = Math.max(base, gap / 1.5); setTrace((t) => ({ ...t, gapMs: gap })); }
+          if (!busy && gap > base) { gap = Math.max(base, gap * 0.9); setTrace((t) => ({ ...t, gapMs: gap })); }
           for (const m of batchMail) {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
