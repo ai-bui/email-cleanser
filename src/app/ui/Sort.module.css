@@ -89,5 +89,3 @@
 .switch[aria-checked='true'] { background: var(--berry); }
 .switch[aria-checked='true'] span { transform: translateX(18px); }
 .keep:disabled { opacity: 0.4; }
-/* For now: the scan's Gmail readout, to trace a slow scan. */
-.trace { margin: 0; font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
