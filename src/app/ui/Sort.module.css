@@ -98,9 +98,9 @@
 .foldList { margin: 0; padding: 0; list-style: none; }
 .foldList li { border-bottom: 1px solid var(--line); }
 .foldList li:last-child { border-bottom: 0; }
-.foldList button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 4px; background: none; border: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; }
-.foldList button:active { background: var(--mist); }
-.foldList span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foldList button:not(:global(.btn)) { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 4px; background: none; border: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; }
+.foldList button:not(:global(.btn)):active { background: var(--mist); }
+.foldList li:not(.mergedRow) span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foldUndo { color: var(--muted); }
 .parts svg { width: 14px; height: 14px; margin-left: 2px; color: var(--faint); }
 /* "1 merged in" under a row's name, tappable, and the list it opens. */

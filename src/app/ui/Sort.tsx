@@ -743,7 +743,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         const list = into.get(mergedView.key) ?? [];
         return (
           <Sheet title={`Merged Into ${mergedView.name}`} onClose={() => setMergedView(null)}>
-            <p className={`muted ${styles.foldNote}`}>Their mail counts under {mergedView.name}, and one pick labels all of it. Undo puts one back on the list.</p>
+            <p className={`muted ${styles.foldNote}`}>These count under {mergedView.name}. Undo puts one back on the list.</p>
             <ul className={styles.foldList}>
               {list.map((m) => (
                 <li key={m.key} className={styles.mergedRow}>
@@ -759,8 +759,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       })()}
       {mergeAsk && (
         <Confirm
-          title={`Merge ${nameOf(mergeAsk.src)}?`}
-          body={`${nameOf(mergeAsk.src)} joins ${mergeAsk.target.name}: its ${mergeAsk.src.count.toLocaleString()} scanned ${mergeAsk.src.count === 1 ? 'email' : 'emails'} count there, and one pick labels both. Nothing changes in Gmail until you apply. You can undo it from ${mergeAsk.target.name}'s row.`}
+          title={`Merge Into ${mergeAsk.target.name}?`}
+          body={`Its ${mergeAsk.src.count.toLocaleString()} ${mergeAsk.src.count === 1 ? 'email' : 'emails'} move under ${mergeAsk.target.name}. You can undo it anytime.`}
           action="Merge"
           onCancel={() => setMergeAsk(null)}
           onConfirm={() => { const m = mergeAsk; setMergeAsk(null); doMerge(m.src, m.target); }}
