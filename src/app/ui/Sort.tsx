@@ -65,7 +65,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [scannedAt, setScannedAt] = useState(0); // when the suggestions on screen were made
   const [appliedAt, setAppliedAt] = useState(0); // the newest apply, which may have labeled what they suggest
   const [deleteAsk, setDeleteAsk] = useState<CustomDef | null>(null);
-  const [fold, setFold] = useState<{ c: Category; onMail: string[] } | null>(null); // the suggestion being folded into another label
+  const [fold, setFold] = useState<{ c: Category; onMail: string[] } | null>(null); // the suggestion being merged into another label
   useKeepAwake(phase === 'scanning');
   const pause = useRef(false);
   const groupRun = useRef(0); // lets a new scan ignore a grouping answer for the one before it
@@ -115,7 +115,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const keptKey = (key: string) => rules.some((r) => r.key === key);
   const close = () => { setOpen(null); setDraft(null); };
 
-  // Folding is a rename to another label's name: two picks with one name fill one Gmail label when applied, so the
+  // Merging is a rename to another label's name: two picks with one name fill one Gmail label when applied, so the
   // mail of both ends up under it. Labels already on your mail are offered too, found when the list opens.
   const openFold = async (c: Category) => {
     setFold({ c, onMail: [] });
@@ -613,7 +613,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                         <div className={styles.actions}>
                           {/* To Delete keeps its name, since that's the label Gmail cleanup works from. */}
                           {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>}
-                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => openFold(c)}>Fold Into…</button>}
+                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => openFold(c)}>Merge Into…</button>}
                           <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
                         </div>
@@ -666,7 +666,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         const choices = [...new Set([...customs.map((d) => d.name), ...cats.filter((x) => x.kind !== 'delete' && x.key !== c.key).map(nameOf), ...fold.onMail])].filter((n) => n && n !== nameOf(c));
         const into = (name: string) => { rename(c, name); setFold(null); };
         return (
-          <Sheet title="Fold Into Another Label" onClose={() => setFold(null)}>
+          <Sheet title="Merge Into Another Label" onClose={() => setFold(null)}>
             <p className={`muted ${styles.foldNote}`}>Mail from <b>{nameOf(c)}</b> goes under the label you pick when you apply. Nothing changes until then.</p>
             <ul className={styles.foldList}>
               {names[c.key] && <li><button className={styles.foldUndo} onClick={() => into('')}><Blaze name={c.name} size={12} /><span>Back to {c.name}</span></button></li>}
@@ -674,7 +674,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 <li key={n}><button onClick={() => into(n)}><Blaze name={n} size={12} /><span>{n}</span></button></li>
               ))}
             </ul>
-            {!choices.length && <p className="muted">No other labels yet. Pick or make another label, then fold this one into it.</p>}
+            {!choices.length && <p className="muted">No other labels yet. Pick or make another label, then merge this one into it.</p>}
           </Sheet>
         );
       })()}
