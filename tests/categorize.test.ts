@@ -104,18 +104,43 @@ test('To Delete takes only old, unread promotions and lists, never starred or im
     mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS', 'IMPORTANT'] }),
     mail({ date: old, unread: true, labelIds: ['INBOX'] }), // not a promotion or a list
   ];
-  const { categories } = propose([junk, ...kept], NOW, {}, DEFAULT_JUNK);
+  const { categories } = propose([junk, ...kept], NOW, {}, { opts: DEFAULT_JUNK });
   assert.equal(categories[0].kind, 'delete'); // listed first
   assert.deepEqual(categories[0].ids, [junk.id]);
   assert.ok(!categories.some((c) => c.kind !== 'delete' && c.ids.includes(junk.id))); // and in no topic label
 
   // Without the option there's no To Delete suggestion; with read mail allowed, the opened promotion goes too.
   assert.ok(!propose([junk, ...kept], NOW).categories.some((c) => c.kind === 'delete'));
-  assert.equal(propose([junk, ...kept], NOW, {}, { months: 3, unreadOnly: false }).categories[0].count, 2);
+  assert.equal(propose([junk, ...kept], NOW, {}, { opts: { months: 3, unreadOnly: false } }).categories[0].count, 2);
 });
 
 test('the To Delete search matches the options, and it wins over every suggestion but your own labels', () => {
   assert.equal(toDeleteRule(DEFAULT_JUNK).q, '(category:promotions OR unsubscribe) is:unread older_than:3m -is:starred -is:important');
   assert.equal(toDeleteRule({ months: 12, unreadOnly: false }).q, '(category:promotions OR unsubscribe) older_than:1y -is:starred -is:important');
   assert.ok(rankOf('custom:a') < rankOf('delete') && rankOf('delete') < rankOf('from:shop.com'));
+});
+
+test('To Delete is made of rows: short-lived mail goes in even when opened, senders to keep never do', () => {
+  const old = NOW - 120 * 24 * 3600 * 1000;
+  const promo = mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS'], fromAddress: 'deals@shop.com' });
+  const code = mail({ date: old, unread: false, subject: 'Your code is 4821', fromAddress: 'no-reply@app.com' });
+  const newCode = mail({ date: NOW - 1000, unread: false, subject: 'Your code is 77', fromAddress: 'no-reply@app.com' });
+  const bank = mail({ date: old, unread: true, labelIds: ['CATEGORY_PROMOTIONS'], fromAddress: 'news@chase.com' });
+  const friend = mail({ date: old, unread: false, subject: 'Your code is 12', fromAddress: 'ann@gmail.com' });
+  const setup = { opts: DEFAULT_JUNK, kinds: [{ name: 'Verification Codes', patterns: ['your code is #'] }], keep: ['chase.com'] };
+  const d = propose([promo, code, newCode, bank, friend], NOW, {}, setup).categories.find((c) => c.kind === 'delete')!;
+  assert.deepEqual(d.rows!.map((r) => [r.name, r.ids, r.on]), [['Unread Promotions', [promo.id], true], ['Verification Codes', [code.id], true]]);
+  assert.equal(d.count, 2); // not the new code, the bank, or a person's email
+  const tail = ' older_than:3m -is:starred -is:important -from:(chase.com)';
+  assert.equal(d.q, `((category:promotions OR unsubscribe) is:unread OR subject:("your code is"))${tail}`);
+  assert.equal(d.rows![1].q, `subject:("your code is")${tail}`);
+
+  // A row switched off stays listed, but its mail goes back to the topic labels and its search leaves To Delete's.
+  const off = propose([promo, code], NOW, {}, { ...setup, dropped: ['kind:verification-codes'] }).categories.find((c) => c.kind === 'delete')!;
+  assert.deepEqual(off.rows!.map((r) => [r.name, r.on]), [['Unread Promotions', true], ['Verification Codes', false]]);
+  assert.deepEqual(off.ids, [promo.id]);
+  assert.equal(off.q, `(category:promotions OR unsubscribe) is:unread${tail}`);
+
+  // With every row off there's nothing to label, so its search is empty.
+  assert.equal(propose([promo], NOW, {}, { opts: DEFAULT_JUNK, dropped: ['promotions'] }).categories.find((c) => c.kind === 'delete')!.q, '');
 });

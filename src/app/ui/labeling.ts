@@ -65,8 +65,15 @@ export const removeFilter = (id: string) => call('/api/filters', { remove: id })
 
 export const isOurs = (name: string) => name.startsWith(`${PARENT}/`);
 
-/** Every email id matching a Gmail search, a page of 500 at a time. */
-export async function gather(q: string, onProgress?: (found: number) => void, cap = 20000): Promise<string[]> {
+// The most emails one search reaches, newest first. Undo keeps every id it changed in the browser's small storage, and
+// a run this big (with the copy an unfinished apply keeps) is about as much as fits.
+export const MAX_EMAILS = 100_000;
+
+/** Ids from a search, with `more` set when the search found more than `MAX_EMAILS` and only the newest are here. */
+export type Gathered = string[] & { more?: boolean };
+
+/** Every email id matching a Gmail search, a page of 500 at a time, up to `MAX_EMAILS`. */
+export async function gather(q: string, onProgress?: (found: number) => void): Promise<Gathered> {
   const ids: string[] = [];
   let page = '';
   do {
@@ -74,11 +81,14 @@ export async function gather(q: string, onProgress?: (found: number) => void, ca
     if (page) p.set('page', page);
     const r = await call<{ ids: string[]; next?: string }>(`/api/label/ids?${p}`);
     ids.push(...r.ids);
-    onProgress?.(ids.length);
+    onProgress?.(Math.min(ids.length, MAX_EMAILS));
     page = r.next ?? '';
-  } while (page && ids.length < cap);
-  return ids;
+  } while (page && ids.length < MAX_EMAILS);
+  return Object.assign(ids.slice(0, MAX_EMAILS), { more: ids.length > MAX_EMAILS || !!page });
 }
+
+/** Said after a job that stopped at the limit, so it never looks like every match was done. */
+export const newestWords = `Only the newest ${MAX_EMAILS.toLocaleString()} were done.`;
 
 export async function ensure(names: string[]): Promise<Record<string, string>> {
   return (await call<{ ids: Record<string, string> }>('/api/label/ensure', { names })).ids;

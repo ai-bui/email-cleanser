@@ -57,3 +57,23 @@ test('a single sender outranks the group it belongs to when both are picked', ()
   assert.ok(rankOf('from:menards.com') < rankOf('group:home-improvement'));
   assert.ok(rankOf('group:home-improvement') < rankOf('subject:x'));
 });
+
+test('subject patterns come only from companies, repeat at least twice, and blank out numbers', async () => {
+  const { patternsOf } = await import('../src/lib/group.ts');
+  const at = (fromAddress: string, subject: string): MessageSummary => ({ ...mail(fromAddress, 'X'), subject });
+  const sample = [at('a@app.com', 'Your code is 4821'), at('b@mail.app.com', 'Your code is 77'), at('ann@gmail.com', 'Your code is 9'), at('ann@gmail.com', 'Your code is 8'), at('c@shop.com', 'Sale ends soon')];
+  const patterns = patternsOf(sample);
+  assert.deepEqual(patterns, [{ text: 'your code is #', domain: 'app.com', count: 2 }]);
+  const prompt = groupingPrompt([{ domain: 'app.com', name: 'App', count: 2 }], patterns);
+  assert.match(prompt, /1\. "your code is #" from app\.com, 2 emails/);
+  assert.doesNotMatch(prompt, /4821|gmail/);
+});
+
+test('the answer keeps senders by domain, and a pattern from a sender to keep is never short-lived', async () => {
+  const { fromAnswer } = await import('../src/lib/group.ts');
+  const senders = [{ domain: 'chase.com', name: 'Chase', count: 9 }, { domain: 'app.com', name: 'App', count: 5 }];
+  const patterns = [{ text: 'your code is #', domain: 'app.com', count: 4 }, { text: 'your statement is ready', domain: 'chase.com', count: 3 }];
+  const out = fromAnswer(senders, patterns, { categories: [], keep: [1, 9], shortLived: [{ name: 'Codes', patterns: [1, 2, 1, 7] }, { name: 'Empty', patterns: [] }] });
+  assert.deepEqual(out.keep, ['chase.com']);
+  assert.deepEqual(out.kinds, [{ name: 'Codes', patterns: ['your code is #'] }]);
+});

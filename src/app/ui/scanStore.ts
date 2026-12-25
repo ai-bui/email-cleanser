@@ -1,5 +1,5 @@
 import type { MessageSummary } from '@/lib/gmail';
-import type { JunkOptions } from '@/lib/categorize';
+import type { JunkOptions, ShortKind } from '@/lib/categorize';
 import type { Grouping } from '@/lib/group';
 import { mine } from './account';
 
@@ -36,7 +36,8 @@ async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRe
 
 // The last finished scan, so its suggestions are still there after the phone closes the app. Kept for a week, since
 // they describe patterns in your mail rather than exact counts.
-export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping; unlabeled?: boolean; toDelete?: JunkOptions | null };
+// `keep` and `kinds` are what Claude found for To Delete, and `dropped` the To Delete rows you switched off.
+export type SavedResult = { savedAt: number; total: number; got: MessageSummary[]; groups?: Grouping; unlabeled?: boolean; toDelete?: JunkOptions | null; keep?: string[]; kinds?: ShortKind[]; dropped?: string[] };
 const WEEK = 7 * DAY;
 
 // Each account keeps its own scans. One saved before that split had no address on it, so the first account to look
@@ -52,6 +53,11 @@ async function claim<T>(key: string): Promise<T | null> {
 }
 
 export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, mine('result')));
+/** Changes part of the last scan's result, keeping when it was made, so switching a row off doesn't make it look new. */
+export async function updateResult(patch: Partial<Omit<SavedResult, 'savedAt'>>) {
+  const r = await loadResult();
+  if (r) await run('readwrite', (st) => st.put({ ...r, ...patch }, mine('result')));
+}
 export async function loadResult(): Promise<SavedResult | null> {
   const r = await claim<SavedResult>('result');
   if (r && Date.now() - r.savedAt > WEEK) {

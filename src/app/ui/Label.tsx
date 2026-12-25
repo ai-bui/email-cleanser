@@ -10,14 +10,14 @@ import { FoldButton } from './FoldButton';
 import { Sheet } from './Sheet';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
-import { PARENT, SignedOut, TO_DELETE, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
+import { MAX_EMAILS, PARENT, SignedOut, TO_DELETE, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
 import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
 // `old` is the labels an earlier run put on some of these emails, which come off as this one goes on. `q` is the
 // label's search, kept for a filter that labels new mail.
-type Group = { key: string; name: string; labelName: string; ids: string[]; old: UndoEntry[]; q: string };
+type Group = { key: string; name: string; labelName: string; ids: string[]; old: UndoEntry[]; q: string; more?: boolean };
 type Plan = { groups: Group[] };
 
 /** The Gmail filters this app made, each labeling new mail, with a way to stop one. */
@@ -191,7 +191,9 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
         const run: Run = { at: Date.now(), what: `${ours ? 'Deleted' : 'Removed'} ${short}`, entries: [{ labelId: l.id, name: l.name, ids }], removed: true, filters: gone };
         pushRun(run);
         setRuns(loadRuns());
-        onToast(ours ? `${short} deleted` : `${n(ids.length)} unlabeled`, run);
+        // Deleting our label takes it off every email in Gmail, but Undo can only put it back on the ones listed.
+        const past = ids.more ? (ours ? `. Undo puts it back on the newest ${n(ids.length)}.` : `. ${newestWords}`) : '';
+        onToast(ours ? `${short} deleted${past}` : `${n(ids.length)} unlabeled${past}`, run);
       }
       setPhase(plan ? 'ready' : 'idle');
       refreshLabels();
@@ -247,6 +249,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
         let g = groups.find((x) => x.labelName === labelName);
         if (!g) groups.push((g = { key: r.key, name: r.name, labelName, ids: [], old: [], q: r.q }));
         else g.q = `(${g.q}) OR (${r.q})`;
+        if (found.more) g.more = true;
         for (const id of mine) {
           const before = had.get(id) ?? [];
           // Already under this label, so there's nothing to change.
@@ -516,6 +519,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
                 ? 'Nothing to label right now. Applying makes the filters, so new mail gets these labels.'
                 : 'Nothing to change. The matching mail already has these labels.'}
           </p>
+          {plan.groups.some((g) => g.more) && <p className={styles.small}>Some labels match over {n(MAX_EMAILS)} emails. Only the newest {n(MAX_EMAILS)} of each get labeled.</p>}
           <ul className={styles.rows}>
             {plan.groups.map((g) => (
               <li key={g.key}><Blaze name={g.name} /><span>{g.name}</span><b>{n(g.ids.length)}</b></li>

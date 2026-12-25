@@ -9,7 +9,7 @@ import { Info } from './Info';
 import { Label } from './Label';
 import { About, Help } from './Pages';
 import { Confirm } from './Confirm';
-import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, labelNameFor, moveTo, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
+import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, labelNameFor, moveTo, newestWords, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { setAccount } from './account';
 import { countOf, type Run, type UndoEntry } from './rules';
@@ -237,7 +237,7 @@ export function App() {
       if (labelName === TO_DELETE) madeId.current = run.entries[0].labelId;
       setRev((r) => r + 1);
       setReload((r) => r + 1);
-      setToast({ text: `${ids.length.toLocaleString()} labeled ${nameOfLabel(labelName)}`, run });
+      setToast({ text: `${ids.length.toLocaleString()} labeled ${nameOfLabel(labelName)}${ids.more ? `. ${newestWords}` : ''}`, run });
     } catch (e) {
       if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not label them.' });
@@ -266,14 +266,15 @@ export function App() {
   const unlabelAll = async (query: string) => {
     setToast({ text: 'Finding emails…', busy: true });
     try {
-      const old = await oursOn(await gather(query));
+      const found = await gather(query);
+      const old = await oursOn(found);
       setToast({ text: 'Removing…', busy: true });
       const run = await unlabel('Removed Labels', old);
       if (!run) return setToast({ text: 'No labels from this app here' });
       setRev((r) => r + 1);
       setReload((r) => r + 1);
       const count = new Set(old.flatMap((o) => o.ids)).size;
-      setToast({ text: `${count.toLocaleString()} unlabeled`, run });
+      setToast({ text: `${count.toLocaleString()} unlabeled${found.more ? `. ${newestWords}` : ''}`, run });
     } catch (e) {
       if (e instanceof SignedOut) expire();
       else setToast({ text: e instanceof Error ? e.message : 'Could not remove them.' });

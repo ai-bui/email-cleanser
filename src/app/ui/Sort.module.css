@@ -75,3 +75,17 @@
 .junkToggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 2px 0; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: 14px; }
 .junkChange { flex: none; display: flex; align-items: center; gap: 2px; color: var(--needle); font-size: 13px; font-weight: 600; }
 .junkChange .chev { padding: 0; color: inherit; }
+/* To Delete's rows: what each kind is and how many, with a switch to leave it out. */
+.junkRows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.junkRows li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-right: 10px; transition: opacity 0.15s; }
+.junkRows li:last-child { border-bottom: 0; }
+.rowOff .rowMain { opacity: 0.5; }
+.rowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; }
+.rowMain:active { background: var(--mist); }
+.rowMain b { font-weight: 600; font-size: 14.5px; }
+.rowMain small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch { flex: none; width: 44px; height: 26px; padding: 3px; border: 0; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
+.switch span { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); transition: transform 0.15s; }
+.switch[aria-checked='true'] { background: var(--berry); }
+.switch[aria-checked='true'] span { transform: translateX(18px); }
+.keep:disabled { opacity: 0.4; }

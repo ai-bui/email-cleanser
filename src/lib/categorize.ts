@@ -16,7 +16,12 @@ export type Category = {
   topSenders: string[];
   /** For a group, each company in it with how many scanned emails it sent, busiest first. */
   parts?: { name: string; q: string; count: number }[];
+  /** For To Delete, the kinds of mail it's made of, each of which can be switched off. */
+  rows?: DeleteRow[];
 };
+
+/** One part of To Delete, such as Promotions or Verification Codes, with the scanned emails it takes. */
+export type DeleteRow = { key: string; name: string; q: string; count: number; ids: string[]; on: boolean; example?: string };
 
 export type Proposal = { categories: Category[]; sampleSize: number; unmatched: number };
 
@@ -46,9 +51,62 @@ export function toDeleteRule(o: JunkOptions): Builtin & { words: string; brief: 
     test: (m, now) =>
       (!o.unreadOnly || m.unread) && (m.labelIds.includes('CATEGORY_PROMOTIONS') || m.hasUnsubscribe) && m.date > 0 && m.date < now - o.months * MONTH &&
       !m.labelIds.includes('STARRED') && !m.labelIds.includes('IMPORTANT'),
-    words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mail with an unsubscribe link, over ${ageWords(o.months)} old. Starred and important mail is never included.`,
-    brief: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} over ${ageWords(o.months)} old`,
+    words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mail with an unsubscribe link, plus short-lived mail Claude spots after the scan, like codes and shipping updates. All over ${ageWords(o.months)} old. Starred and important mail is never included, and neither are senders like banks.`,
+    brief: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and short-lived mail, over ${ageWords(o.months)} old`,
   };
+}
+
+/** A kind of short-lived mail Claude found in a scan, such as Verification Codes, as the subject patterns that make it up. */
+export type ShortKind = { name: string; patterns: string[] };
+
+/**
+ * Everything that decides To Delete: the scan card's options, what Claude found after the scan (kinds of short-lived
+ * mail, and senders whose mail matters even unread), and the rows you switched off.
+ */
+export type DeleteSetup = { opts: JunkOptions; kinds?: ShortKind[]; keep?: string[]; dropped?: string[] };
+
+const MAX_KEEP = 40; // senders left out by name, so the search stays a sensible length
+const MAX_PATTERNS_PER_KIND = 20;
+
+/** A subject pattern ("your code is #") as a Gmail search: the words between the numbers, each as a phrase. */
+export const patternQ = (text: string) => `subject:(${text.split('#').map((x) => x.trim()).filter(Boolean).map((x) => `"${x}"`).join(' ')})`;
+
+const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+type Row = { key: string; name: string; core: string; example?: string; test: (m: MessageSummary) => boolean };
+
+/**
+ * The rows To Delete is made of: promotions first, then each kind of short-lived mail. Each row's search is its own part
+ * plus what every row shares (the age, never starred or important, and never a sender to keep), so what a row finds in
+ * the sample is what applying finds in the whole mailbox.
+ */
+function deleteRows(s: DeleteSetup, now: number) {
+  const { opts } = s;
+  const keep = new Set((s.keep ?? []).slice(0, MAX_KEEP));
+  const age = opts.months === 12 ? '1y' : `${opts.months}m`;
+  const tail = ` older_than:${age} -is:starred -is:important${keep.size ? ` -from:(${[...keep].join(' OR ')})` : ''}`;
+  const shared = (m: MessageSummary) =>
+    m.date > 0 && m.date < now - opts.months * MONTH && !m.labelIds.includes('STARRED') && !m.labelIds.includes('IMPORTANT') && !keep.has(rootDomain(m.fromAddress));
+  const rows: Row[] = [{
+    key: 'promotions',
+    name: opts.unreadOnly ? 'Unread Promotions' : 'Promotions',
+    core: `(category:promotions OR unsubscribe)${opts.unreadOnly ? ' is:unread' : ''}`,
+    test: (m) => (!opts.unreadOnly || m.unread) && (m.labelIds.includes('CATEGORY_PROMOTIONS') || m.hasUnsubscribe),
+  }];
+  for (const k of s.kinds ?? []) {
+    const patterns = k.patterns.slice(0, MAX_PATTERNS_PER_KIND);
+    const set = new Set(patterns);
+    if (!patterns.length || rows.some((r) => r.key === `kind:${slugOf(k.name)}`)) continue;
+    rows.push({
+      key: `kind:${slugOf(k.name)}`,
+      name: k.name,
+      core: patterns.length === 1 ? patternQ(patterns[0]) : `(${patterns.map(patternQ).join(' OR ')})`,
+      example: patterns[0].charAt(0).toUpperCase() + patterns[0].slice(1),
+      // Short-lived mail is junk once it's old whether or not you opened it, so there's no unread test here.
+      test: (m) => !isPersonal(rootDomain(m.fromAddress)) && set.has(subjectTemplate(m.subject, 2)?.text ?? ''),
+    });
+  }
+  return { rows: rows.map((r) => ({ ...r, test: (m: MessageSummary) => shared(m) && r.test(m) })), tail };
 }
 
 // The q for "Mailing Lists" searches for the word, since Gmail can't search headers. The scan itself uses the header,
@@ -84,16 +142,17 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * A subject with the parts that change blanked out, so automated mail that repeats a pattern lands in one group:
  * "Your order #4821 has shipped" and "Your order #77 has shipped" are the same template. Null if too short to mean much.
  */
-export function subjectTemplate(subject: string): { key: string; name: string; q: string } | null {
+export function subjectTemplate(subject: string, minWords = 3): { key: string; name: string; q: string; text: string } | null {
   let s = subject.toLowerCase().replace(/^((re|fwd?|fw):\s*)+/, '');
   s = s.replace(/https?:\S+/g, ' ').replace(/\S+@\S+/g, ' ');
   s = s.replace(/^[^\s,]{1,20},\s+/, ''); // a greeting like "Ann, your order…"
   s = s.replace(/#/g, ' ').replace(/[0-9][0-9a-z\-_.,:/]*/g, '#'); // numbers, dates, and ids
   s = s.replace(/[^\p{L}\p{N}#'\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   const parts = s.split('#').map((x) => x.trim()).filter(Boolean);
-  if (parts.join(' ').split(' ').filter(Boolean).length < 3) return null;
+  if (parts.join(' ').split(' ').filter(Boolean).length < minWords) return null;
   const name = parts.join(' ').slice(0, 36).replace(/\b\p{L}/gu, (ch) => ch.toUpperCase()).trim();
-  return { key: `subject:${s.slice(0, 80)}`, name, q: `subject:(${parts.map((x) => `"${x}"`).join(' ')})` };
+  const text = s.slice(0, 80);
+  return { key: `subject:${text}`, name, q: patternQ(text), text };
 }
 
 /** What a sender is grouped under, as a Gmail query and a readable name: its broad group when it has one, otherwise itself. */
@@ -111,12 +170,30 @@ export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: str
  * Every email lands in exactly one category, the most specific one that fits, so the counts add up to the sample.
  * Order: a busy group or sender, then a repeated subject pattern, then receipts, then mailing lists, then Gmail's tabs, then age.
  */
-export function propose(sample: MessageSummary[], now = Date.now(), groupMap: GroupOf = {}, toDelete: JunkOptions | null = null): Proposal {
+export function propose(sample: MessageSummary[], now = Date.now(), groupMap: GroupOf = {}, toDelete: DeleteSetup | null = null): Proposal {
   const senderOf = (m: MessageSummary) => senderGroup(m, groupMap);
   const n = sample.length;
-  const rule = toDelete && toDeleteRule(toDelete);
-  const junk = rule ? sample.filter((m) => rule.test(m, now)).sort((a, b) => b.date - a.date) : [];
-  const junkIds = new Set(junk.map((m) => m.id));
+  // Each email goes to the first To Delete row that's on and takes it. A row you switched off still counts what it
+  // would take, so it stays on screen to switch back on, but those emails go to the topic labels instead.
+  const { rows, tail } = toDelete ? deleteRows(toDelete, now) : { rows: [], tail: '' };
+  const off = new Set(toDelete?.dropped ?? []);
+  const rowIds = new Map(rows.map((r) => [r.key, [] as string[]]));
+  const junkIds = new Set<string>();
+  for (const m of [...sample].sort((a, b) => b.date - a.date)) {
+    const on = rows.find((r) => !off.has(r.key) && r.test(m));
+    if (on) {
+      rowIds.get(on.key)!.push(m.id);
+      junkIds.add(m.id);
+    } else {
+      const would = rows.find((r) => off.has(r.key) && r.test(m));
+      if (would) rowIds.get(would.key)!.push(m.id);
+    }
+  }
+  const shown: DeleteRow[] = rows
+    .filter((r) => rowIds.get(r.key)!.length)
+    .map((r) => ({ key: r.key, name: r.name, q: `${r.core}${tail}`, count: rowIds.get(r.key)!.length, ids: rowIds.get(r.key)!, on: !off.has(r.key), ...(r.example ? { example: r.example } : {}) }));
+  const cores = rows.filter((r) => !off.has(r.key) && rowIds.get(r.key)!.length).map((r) => r.core);
+  const deleteQ = !cores.length ? '' : cores.length === 1 ? `${cores[0]}${tail}` : `(${cores.join(' OR ')})${tail}`;
   const sorted = sample.filter((m) => !junkIds.has(m.id)).sort((a, b) => b.date - a.date);
   const byId = new Map(sample.map((m) => [m.id, m]));
 
@@ -150,7 +227,7 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   const builtin = order.map((key) => BUILTIN.find((b) => b.key === key)!);
 
   const claimed = new Map<string, { key: string; name: string; q: string; kind: Category['kind']; ids: string[] }>();
-  if (rule && junk.length) claimed.set('delete', { key: 'delete', name: rule.name, q: rule.q, kind: 'delete', ids: junk.map((m) => m.id) });
+  if (shown.length) claimed.set('delete', { key: 'delete', name: 'To Delete', q: deleteQ, kind: 'delete', ids: [...junkIds] });
   const unmatched: string[] = [];
   for (const m of sorted) {
     const g = senderOf(m);
@@ -179,7 +256,7 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
       tally.set(name, (tally.get(name) ?? 0) + 1);
     }
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
-    return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
+    return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}), ...(c.kind === 'delete' ? { rows: shown } : {}) };
   });
   // To Delete leads, since it's the one to look at first; the rest go biggest first.
   categories.sort((a, b) => (a.kind === 'delete' ? -1 : b.kind === 'delete' ? 1 : b.count - a.count));
@@ -201,7 +278,7 @@ function partsOf(mail: MessageSummary[]): NonNullable<Category['parts']> {
     .sort((a, b) => b.count - a.count);
 }
 
-/** `size` ids chosen at random, so the sample covers the mailbox (up to 20,000 emails) and not only the newest mail. */
+/** `size` ids chosen at random, so the sample covers the mailbox (up to 100,000 emails) and not only the newest mail. */
 export function pickSample<T>(ids: T[], size: number, random: () => number = Math.random): T[] {
   const a = [...ids];
   const k = Math.min(size, a.length);

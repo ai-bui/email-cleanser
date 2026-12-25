@@ -14,7 +14,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Pick Labels</b>
-          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, see the emails it found, or search all your mail for it. To Delete shows the exact Gmail search it uses. You can also make your own labels, or start from a Starter Pack.</p>
+          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, see the emails it found, or search all your mail for it. Open To Delete to see what itTo Delete shows the exact Gmail search it uses. You can alsorsquo;s made of: promotions, plus short-lived mail like codes and shipping updates. Switch off any row you want to keep. You can also make your own labels, or start from a Starter Pack.</p>
         </li>
         <li>
           <b>Apply Labels</b>
@@ -46,7 +46,7 @@ export function About({ onClose }: { onClose: () => void }) {
         <h3 className="eyebrow">Your Mail</h3>
         <p>It adds, removes, and deletes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
-        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, to group them into labels. Subjects, email text, and the addresses of people you know are never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
+        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, with the subjects that repeat in their mail, numbers blanked out. Claude groups them into labels and spots short-lived mail for To Delete. Email text, and anything from people you know, is never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
       </div>
     </Sheet>
   );
