@@ -24,6 +24,10 @@ import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
 const BATCH = 25;
+// Gmail lets one account read about 50 emails a second, and once a scan goes faster it turns requests away for a while.
+// So batches start on a steady beat a little under that, rather than as fast as they can and then waiting.
+const PER_SECOND = 40;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Suggestions need a sender to make up about half a percent of the sample, which reading everything barely improves
 // on, so every scan reads 1,000 emails drawn from the whole mailbox: under a minute, with no size to choose.
 const SAMPLE = 1000;
@@ -236,15 +240,16 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
-  const fetchBatch = async (batch: string[]): Promise<MessageSummary[]> => {
+  // `onBusy` hears when Gmail turned a batch away, so the scan can slow its beat.
+  const fetchBatch = async (batch: string[], onBusy: () => void): Promise<MessageSummary[]> => {
     for (let attempt = 0; ; attempt++) {
       const res = await fetch(`/api/scan/batch?ids=${batch.join(',')}`).catch(() => null); // null: the connection dropped
       if (res?.status === 401) throw new SignedOut();
       if (res?.ok) { setWaiting(false); return (await res.json()).messages; }
       if (attempt >= 6) throw new Error(res ? await errorOf(res, 'The scan stopped early.') : OFFLINE);
-      // Gmail's per-minute budget takes a while to refill, so wait quietly with a spinner and keep going.
-      if (res?.status === 429) setWaiting(true);
-      await new Promise((r) => setTimeout(r, res?.status === 429 ? 4000 * (attempt + 1) : 1500 * (attempt + 1)));
+      // The server already waited a few seconds on Gmail, so a short wait here is usually enough; it grows if not.
+      if (res?.status === 429) { setWaiting(true); onBusy(); }
+      await sleep(res?.status === 429 ? 2000 * (attempt + 1) : 1500 * (attempt + 1));
     }
   };
 
@@ -304,11 +309,20 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     };
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
+    // Each batch takes the next start time on the beat before it waits, so the two workers never start together. Being
+    // turned away stretches the beat a little for the rest of the scan.
+    let gap = (BATCH / PER_SECOND) * 1000;
+    let beat = Date.now();
+    const slower = () => { gap = Math.min(gap * 1.5, 4000); };
     const worker = async () => {
       while (next < batches.length && !pause.current && !failed) {
         const at = next++;
+        const start = Math.max(beat, Date.now());
+        beat = start + gap;
+        await sleep(start - Date.now());
+        if (pause.current) break; // paused during the wait: this batch was never read, so it is read on resume
         try {
-          for (const m of await fetchBatch(batches[at])) {
+          for (const m of await fetchBatch(batches[at], slower)) {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
             got.push(m);
@@ -394,7 +408,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           ) : phase === 'scanning' ? (
             <>
               {/* Until the sample is picked there is no total yet, so the heading says what it is doing instead. */}
-              <h2 className="serif">{progress.of ? 'Scanning Mail…' : 'Scanning Mail for Samples…'}</h2>
+              <h2 className="serif">{progress.of ? 'Scanning Samples…' : 'Scanning Mail for Samples…'}</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
