@@ -533,7 +533,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 <button className={styles.keep} aria-pressed={keptKey(`custom:${d.id}`)} aria-label={`Pick ${d.name}`} onClick={() => toggleCustom(d)}><span><CheckIcon size={16} /></span></button>
                 {isOpen && (
                   <div className={styles.panel}>
-                    <div className={styles.actions}>
+                    <div className={`${styles.actions} ${styles.three}`}>
                       <button className="btn btnSoft btnSmall" onClick={() => setForm(d)}><PencilIcon /> Edit</button>
                       <button className="btn btnSoft btnSmall" onClick={() => onSearch(buildQuery(d))}>Search All</button>
                       <button className="btn btnBerry btnSmall" onClick={() => setDeleteAsk(d)}>Delete</button>
@@ -597,11 +597,17 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                         </div>
                       )}
                       {c.kind === 'delete' ? null : c.parts ? (
+                        <>
+                        <h4 className={`eyebrow ${styles.panelHead}`}>Companies</h4>
                         <div className={styles.parts}>
                           {c.parts.map((p) => <button key={p.q} className="chip" onClick={() => onSearch(p.q)}>{p.name}<small>{p.count.toLocaleString()}</small></button>)}
                         </div>
+                        </>
                       ) : (
-                        <p className="muted">{c.topSenders.join(' · ')}</p>
+                        <>
+                          <h4 className={`eyebrow ${styles.panelHead}`}>Mostly From</h4>
+                          <p className="muted">{c.topSenders.join(' · ')}</p>
+                        </>
                       )}
                       {draft?.key === c.key ? (
                         <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
@@ -612,10 +618,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                       ) : (
                         <div className={styles.actions}>
                           {/* To Delete keeps its name, since that's the label Gmail cleanup works from. */}
-                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>}
-                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => openFold(c)}>Merge Into…</button>}
                           <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
                           <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
+                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>}
+                          {c.kind !== 'delete' && <button className="btn btnSoft btnSmall" onClick={() => openFold(c)}>Merge Into…</button>}
                         </div>
                       )}
                     </div>

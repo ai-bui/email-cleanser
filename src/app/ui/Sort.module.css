@@ -15,7 +15,7 @@
 .list { overflow: hidden; margin-bottom: 10px; }
 .unfit { margin: 0 4px 10px; }
 /* The companies in a group: tap one to see all its mail. */
-.parts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.parts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
 .parts small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .list li { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); transition: background 0.15s; }
 .list li:last-child { border-bottom: 0; }
@@ -30,9 +30,13 @@
 .bulk { display: flex; align-items: center; flex: none; margin-left: auto; }
 .head h3 { white-space: nowrap; }
 /* The opened-up part of a row sits under it, indented to line up with the name. */
-.panel { flex: 0 0 100%; padding: 0 14px 14px 40px; }
-.panel :global(.muted) { margin: 0 0 10px; }
-.panel .actions { margin: 0; grid-template-columns: repeat(3, auto); justify-content: start; }
+/* The opened-up part of a row uses the full width: a heading and the senders, then equal buttons in a grid. */
+.panel { flex: 0 0 100%; padding: 0 14px 14px; }
+.panel :global(.muted) { margin: 0 0 12px; }
+.panel .actions { margin: 0; }
+.panel .actions.three { grid-template-columns: repeat(3, 1fr); }
+.panel .actions button { justify-content: center; padding: 0 8px; white-space: nowrap; }
+.panelHead { margin: 0 0 6px; }
 .keep { flex: none; width: 52px; align-self: stretch; display: grid; place-items: center; background: none; border: 0; padding: 0; }
 .keep span { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; transition: background 0.15s, border-color 0.15s, transform 0.1s; }
 .keep:active span { transform: scale(0.9); }
