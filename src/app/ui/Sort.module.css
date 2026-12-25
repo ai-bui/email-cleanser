@@ -89,3 +89,12 @@
 .switch[aria-checked='true'] { background: var(--berry); }
 .switch[aria-checked='true'] span { transform: translateX(18px); }
 .keep:disabled { opacity: 0.4; }
+/* The list of labels a suggestion can be folded into. */
+.foldNote { margin: 0 0 8px; }
+.foldList { margin: 0; padding: 0; list-style: none; }
+.foldList li { border-bottom: 1px solid var(--line); }
+.foldList li:last-child { border-bottom: 0; }
+.foldList button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 4px; background: none; border: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; }
+.foldList button:active { background: var(--mist); }
+.foldList span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foldUndo { color: var(--muted); }
