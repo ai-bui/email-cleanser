@@ -268,6 +268,22 @@ export async function listIdPage(token: string, opts: { q?: string; labelId?: st
   return { ids: (page.messages ?? []).map((m) => m.id), next: page.nextPageToken };
 }
 
+/**
+ * Several pages of ids in one go, up to `pages` of them. The server is close to Gmail, so asking for many pages here
+ * saves the phone a slow round trip for each one.
+ */
+export async function listIdPages(token: string, opts: { q?: string; labelId?: string; pageToken?: string }, pages: number, doFetch: Fetch = fetch) {
+  const ids: string[] = [];
+  let next = opts.pageToken;
+  for (let i = 0; i < pages; i++) {
+    const page = await listIdPage(token, { ...opts, pageToken: next }, doFetch);
+    ids.push(...page.ids);
+    next = page.next;
+    if (!next) break;
+  }
+  return { ids, next };
+}
+
 /** Makes any of these labels that don't exist yet and returns name to id. List the parent first. */
 export async function ensureLabels(token: string, names: string[], doFetch: Fetch = fetch): Promise<Record<string, string>> {
   const byName = new Map((await listLabels(token, doFetch)).map((l) => [l.name, l.id]));

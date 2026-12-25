@@ -72,7 +72,7 @@ export const MAX_EMAILS = 100_000;
 /** Ids from a search, with `more` set when the search found more than `MAX_EMAILS` and only the newest are here. */
 export type Gathered = string[] & { more?: boolean };
 
-/** Every email id matching a Gmail search, a page of 500 at a time, up to `MAX_EMAILS`. */
+/** Every email id matching a Gmail search, up to 5,000 a request, up to `MAX_EMAILS`. */
 export async function gather(q: string, onProgress?: (found: number) => void): Promise<Gathered> {
   const ids: string[] = [];
   let page = '';

@@ -162,6 +162,14 @@ test('a page of ids for a search is an allowed read and passes on the next page'
   assert.match(asked, /pageToken=p1/);
 });
 
+test('several pages of ids come back together, stopping at the last page or the most asked for', async () => {
+  const { listIdPages } = await import('../src/lib/gmail.ts');
+  const pages: Record<string, string> = { '': '{"messages":[{"id":"a"}],"nextPageToken":"p2"}', p2: '{"messages":[{"id":"b"}],"nextPageToken":"p3"}', p3: '{"messages":[{"id":"c"}]}' };
+  const fake = (async (url: string) => new Response(pages[new URL(url).searchParams.get('pageToken') ?? ''])) as unknown as typeof fetch;
+  assert.deepEqual(await listIdPages('t', {}, 10, fake), { ids: ['a', 'b', 'c'], next: undefined });
+  assert.deepEqual(await listIdPages('t', {}, 2, fake), { ids: ['a', 'b'], next: 'p3' });
+});
+
 test('a filter may only match a search and add one label people made', () => {
   const filter = (o: object) => JSON.stringify(o);
   assertSafe('GET', '/settings/filters');
