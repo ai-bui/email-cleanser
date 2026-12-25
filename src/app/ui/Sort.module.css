@@ -71,3 +71,7 @@
 .deleteSearch .lede { margin: 0; }
 .deleteSearch :global(.eyebrow) { margin: 4px 0 0; }
 .query { justify-self: stretch; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--paper); font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+/* To Delete folded to one line: what it targets on the left, Change on the right to open its choices. */
+.junkToggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 2px 0; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: 14px; }
+.junkChange { flex: none; display: flex; align-items: center; gap: 2px; color: var(--needle); font-size: 13px; font-weight: 600; }
+.junkChange .chev { padding: 0; color: inherit; }

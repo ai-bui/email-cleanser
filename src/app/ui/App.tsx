@@ -91,7 +91,6 @@ export function App() {
   const run = useRef(0); // lets a newer search win over an older one that finishes late
   const madeId = useRef(''); // To Delete's id once a mark has made it, before the label list has been fetched again
   const [expired, setExpired] = useState(false); // signed out by Google rather than by Sign Out, so the sign-in screen says why
-  const [labelsIn, setLabelsIn] = useState(false); // the label list has arrived, so an empty one really means no labels yet
   const [newName, setNewName] = useState<string | null>(null); // the name being typed for a new label in the label list
 
   useEffect(() => {
@@ -146,7 +145,7 @@ export function App() {
   // Counts change after labeling or undoing, so look again each time the Mail tab is opened or labels change.
   useEffect(() => {
     if (!me || tab !== 'mail') return;
-    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => { setLabels(j.labels); setLabelsIn(true); }).catch(() => {});
+    fetch('/api/labels').then((r) => (r.ok ? r.json() : { labels: [] })).then((j) => setLabels(j.labels)).catch(() => {});
   }, [me, tab, rev]);
 
   // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted. Its search is
@@ -419,14 +418,6 @@ export function App() {
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search Gmail" aria-label="Search" enterKeyHint="search" />
           {(typed || searching) && <button type="button" className={styles.clear} aria-label="Clear Search" onClick={clearSearch}><CloseIcon /></button>}
         </form>
-
-        {/* Mail is the first tab but the last step, so someone new is pointed to where sorting starts. */}
-        {labelsIn && !mine.some((l) => isOurs(l.name)) && (
-          <div className={`card ${styles.start}`}>
-            <span><b className="serif">Start With a Scan</b><small>Scan a sample on the Labels tab, and the app suggests labels for your mail.</small></span>
-            <button className="btn btnPrimary btnSmall" onClick={() => go('sort')}>Go To Labels</button>
-          </div>
-        )}
 
         <h3 className={`eyebrow ${styles.caption} ${styles.key}`}>Quick Filters<Info text="Common Gmail searches, like Unread or Promotions." /></h3>
         <div className={styles.chips}>

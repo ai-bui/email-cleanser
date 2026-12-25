@@ -24,14 +24,15 @@ import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
 const BATCH = 25;
-const SIZES: [label: string, size: number][] = [['250', 250], ['500', 500], ['1,000', 1000], ['Everything', 0]];
+// Suggestions need a sender to make up about half a percent of the sample, which reading everything barely improves
+// on, so every scan reads 1,000 emails drawn from the whole mailbox: under a minute, with no size to choose.
+const SAMPLE = 1000;
 
 type Open = { kind: 'cat'; key: string };
 
 const JUNK_AGES: [string, number][] = [['1 Month', 1], ['3 Months', 3], ['6 Months', 6], ['1 Year', 12]];
 
 export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, onOpenMail }: { rev: number; dismiss: number; onSearch: (q: string) => void; onOpenMail: (m: MessageSummary) => void; onSignedOut: () => void; onKept: (n: number) => void; onGoLabel: () => void }) {
-  const [size, setSize] = useState(500);
   const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [progress, setProgress] = useState({ done: 0, of: 0 });
   const [sample, setSample] = useState<MessageSummary[]>([]);
@@ -39,6 +40,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [onlyNew, setOnlyNew] = useState(true); // the checkbox: sample only mail this app hasn't labeled
   const [scope, setScope] = useState(false); // whether the suggestions on screen came from unlabeled mail only
   const [findJunk, setFindJunk] = useState(true); // the checkbox: suggest To Delete for mail that looks safe to delete
+  const [junkOpen, setJunkOpen] = useState(false); // To Delete's choices are showing, rather than its one-line summary
   const [junkOpts, setJunkOpts] = useState<JunkOptions>(DEFAULT_JUNK); // what counts as safe to delete
   const junk = useRef<JunkOptions | null>(null); // the To Delete options of the scan on screen (or running), if it suggests one
   const [junkShown, setJunkShown] = useState<JunkOptions | null>(null); // the same, for showing the rule in words
@@ -54,7 +56,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [expanded, setExpanded] = useState<string[]>([]); // suggested rows that are opened up
   const [form, setForm] = useState<CustomDef | 'new' | null>(null);
   const [packs, setPacks] = useState(false);
-  const [longAsk, setLongAsk] = useState<{ emails: number; answer: (go: boolean) => void } | null>(null); // a big scan waits here for a yes
   const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
   const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
@@ -63,7 +64,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [appliedAt, setAppliedAt] = useState(0); // the newest apply, which may have labeled what they suggest
   const [deleteAsk, setDeleteAsk] = useState<CustomDef | null>(null);
   useKeepAwake(phase === 'scanning');
-  const stop = useRef(false);
   const pause = useRef(false);
   const groupRun = useRef(0); // lets a new scan ignore a grouping answer for the one before it
   const live = useRef<Omit<SavedScan, 'savedAt'> | null>(null); // what the running scan would save right now
@@ -229,7 +229,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setError('');
     setResult(null);
     setProgress({ done: 0, of: 0 });
-    stop.current = false;
     pause.current = false;
     clearScan();
     setSaved(null);
@@ -244,18 +243,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       if (!all.length) throw new Error(unlabeled ? 'All your mail already has a label from this app.' : 'No mail was found.');
       setTotal(all.length);
       setScope(unlabeled);
-      let ids = all;
-      if (size === 0) {
-        // Reading everything is the one scan whose length isn't known up front, so it always asks, with the real count.
-        if (!(await new Promise<boolean>((answer) => setLongAsk({ emails: all.length, answer })))) {
-          setPhase('idle');
-          showLast();
-          return;
-        }
-      } else {
-        ids = pickSample(all, size);
-      }
-      await read(ids, [], 0, all.length, size, unlabeled);
+      await read(pickSample(all, SAMPLE), [], 0, all.length, SAMPLE, unlabeled);
     } catch (e) {
       failScan(e);
     }
@@ -292,7 +280,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
     const worker = async () => {
-      while (next < batches.length && !stop.current && !pause.current && !failed) {
+      while (next < batches.length && !pause.current && !failed) {
         const at = next++;
         try {
           for (const m of await fetchBatch(batches[at])) {
@@ -346,11 +334,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setWaiting(false);
     setError('');
     setResult(null);
-    setSize(s.size);
     setTotal(s.total);
     setScope(!!s.unlabeled);
     setJunk(s.toDelete ?? null);
-    stop.current = false;
     pause.current = false;
     read(s.ids, [...s.got], s.next, s.total, s.size, !!s.unlabeled).catch(failScan);
   };
@@ -392,7 +378,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               {progress.of > 0 && (
                 <div className={styles.sizes}>
                   <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>
-                  {size === 0 && <button className="btn btnSmall" onClick={() => { stop.current = true; }}>Stop Here</button>}
                 </div>
               )}
             </>
@@ -410,13 +395,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             <>
               <div>
                 <h2 className="serif">Find Your Labels</h2>
-                <p className={styles.lede}>Nothing changes in Gmail.</p>
-              </div>
-              <div>
-                <p className="eyebrow">Sample Size</p>
-                <div className={styles.sizes}>
-                  {SIZES.map(([label, s]) => <button key={s} className={`chip ${size === s ? 'chipOn' : ''}`} onClick={() => setSize(s)}>{label}</button>)}
-                </div>
+                <p className={styles.lede}>Reads {SAMPLE.toLocaleString()} emails in {minutesWords(scanMinutes(SAMPLE))}. Nothing changes in Gmail.</p>
               </div>
               <Check
                 checked={onlyNew}
@@ -430,23 +409,31 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 title="Suggest To Delete"
                 note={findJunk ? 'Mail that looks safe to delete gets its own suggestion' : 'Every email goes in a topic label'}
               />
-              {/* What counts as safe to delete. Starred and important mail is always left out, so that isn't a choice. */}
+              {/* What counts as safe to delete, folded to one line; the choices and the exact search open only when wanted.
+                  Starred and important mail is always left out, so that isn't a choice. */}
               {findJunk && (
                 <div className={styles.junk}>
-                  <p className="eyebrow">Older Than</p>
-                  <div className={styles.sizes}>
-                    {JUNK_AGES.map(([label, m]) => <button key={m} className={`chip ${junkOpts.months === m ? 'chipOn' : ''}`} onClick={() => pickJunk({ ...junkOpts, months: m })}>{label}</button>)}
-                  </div>
-                  <Check
-                    checked={junkOpts.unreadOnly}
-                    onChange={(on) => pickJunk({ ...junkOpts, unreadOnly: on })}
-                    title="Unread Only"
-                    note={junkOpts.unreadOnly ? 'Mail you opened stays in its topic label' : 'Opened mail can go in To Delete too'}
-                  />
-                  <DeleteSearch opts={junkOpts} onSearch={onSearch} />
+                  <button className={styles.junkToggle} aria-expanded={junkOpen} onClick={() => setJunkOpen((o) => !o)}>
+                    <span>{toDeleteRule(junkOpts).brief}</span>
+                    <span className={styles.junkChange}>Change<span className={`${styles.chev} ${junkOpen ? styles.chevOpen : ''}`}><ChevronIcon /></span></span>
+                  </button>
+                  {junkOpen && (
+                    <>
+                      <p className="eyebrow">Older Than</p>
+                      <div className={styles.sizes}>
+                        {JUNK_AGES.map(([label, m]) => <button key={m} className={`chip ${junkOpts.months === m ? 'chipOn' : ''}`} onClick={() => pickJunk({ ...junkOpts, months: m })}>{label}</button>)}
+                      </div>
+                      <Check
+                        checked={junkOpts.unreadOnly}
+                        onChange={(on) => pickJunk({ ...junkOpts, unreadOnly: on })}
+                        title="Unread Only"
+                        note={junkOpts.unreadOnly ? 'Mail you opened stays in its topic label' : 'Opened mail can go in To Delete too'}
+                      />
+                      <DeleteSearch opts={junkOpts} onSearch={onSearch} />
+                    </>
+                  )}
                 </div>
               )}
-              <p className={styles.lede}>{size ? `Takes ${minutesWords(scanMinutes(size))}.` : 'Takes a few minutes. You\'ll see the exact time first.'}</p>
               {/* Opened again with Rescan, so there's a way back to the suggestions without scanning. */}
               {result ? (
                 <div className={styles.pair}>
@@ -461,7 +448,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         </div>
       )}
       {error && <p className="error">{error}</p>}
-      {/* Brings back the scan card, so a different sample size can be picked. These suggestions stay until the new scan starts. */}
+      {/* Brings back the scan card, so a new scan can be run. These suggestions stay until it starts. */}
       {phase === 'done' && !thinking && (
         <button className={`btn btnWide ${styles.rescan}`} onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><RescanIcon /> Rescan</button>
       )}
@@ -598,15 +585,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         </Sheet>
       )}
 
-      {longAsk && (
-        <Confirm
-          title="Scan All Your Mail?"
-          body={`Reading ${longAsk.emails.toLocaleString()} emails takes ${minutesWords(scanMinutes(longAsk.emails))}. Keep this screen open until it finishes. Nothing changes in Gmail.`}
-          action="Start Scan"
-          onCancel={() => { longAsk.answer(false); setLongAsk(null); }}
-          onConfirm={() => { longAsk.answer(true); setLongAsk(null); }}
-        />
-      )}
       {deleteAsk && (
         <Confirm
           title={`Delete ${deleteAsk.name}?`}

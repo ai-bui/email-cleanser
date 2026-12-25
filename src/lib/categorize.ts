@@ -38,7 +38,7 @@ const ageWords = (months: number) => (months === 12 ? '1 year' : months === 1 ? 
  * turned off), never starred or marked important. Strict by default, since the worst case should be junk left in a
  * topic label, not something you wanted landing in To Delete. The search finds the same mail across the whole mailbox.
  */
-export function toDeleteRule(o: JunkOptions): Builtin & { words: string } {
+export function toDeleteRule(o: JunkOptions): Builtin & { words: string; brief: string } {
   return {
     key: 'delete',
     name: 'To Delete',
@@ -47,6 +47,7 @@ export function toDeleteRule(o: JunkOptions): Builtin & { words: string } {
       (!o.unreadOnly || m.unread) && (m.labelIds.includes('CATEGORY_PROMOTIONS') || m.hasUnsubscribe) && m.date > 0 && m.date < now - o.months * MONTH &&
       !m.labelIds.includes('STARRED') && !m.labelIds.includes('IMPORTANT'),
     words: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} and mail with an unsubscribe link, over ${ageWords(o.months)} old. Starred and important mail is never included.`,
+    brief: `${o.unreadOnly ? 'Unread promotions' : 'Promotions'} over ${ageWords(o.months)} old`,
   };
 }
 
