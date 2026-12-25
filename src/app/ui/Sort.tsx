@@ -58,10 +58,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [expanded, setExpanded] = useState<string[]>([]); // suggested rows that are opened up
   const [form, setForm] = useState<CustomDef | 'new' | null>(null);
   const [packs, setPacks] = useState(false);
-  const [waiting, setWaiting] = useState(false); // Gmail asked the scan to slow down, so show a spinner instead of an error
+  const [waiting, setWaiting] = useState(0); // which retry Gmail has made the scan wait for (0 for none), so a spinner shows instead of an error
   const [overAsk, setOverAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
   const [grouping, setGrouping] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle'); // Claude gathering senders into groups
+  const [whyNot, setWhyNot] = useState(''); // what the server said when grouping failed
   const [scannedAt, setScannedAt] = useState(0); // when the suggestions on screen were made
   const [appliedAt, setAppliedAt] = useState(0); // the newest apply, which may have labeled what they suggest
   const [deleteAsk, setDeleteAsk] = useState<CustomDef | null>(null);
@@ -243,7 +244,9 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setGrouping('busy');
     const res = await fetch('/api/scan/group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ senders, patterns: patternsOf(got) }) }).catch(() => null);
     if (res?.status === 401) return onSignedOut();
-    const answer: Sorted | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
+    const body = res ? await res.json().catch(() => undefined) : undefined;
+    const answer: Sorted | undefined = res?.ok ? body : undefined;
+    setWhyNot(!res ? OFFLINE : res.ok ? 'Claude found no groups in this sample.' : typeof body?.reason === 'string' ? body.reason : `Error ${res.status}`);
     if (id !== groupRun.current) return; // a newer scan started meanwhile, so this answer is about old mail
     if (!answer) return setGrouping('failed');
     const { groups = [], keep = [], kinds = [] } = answer;
@@ -266,8 +269,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         const j: { messages: MessageSummary[]; missed?: string[] } = await res.json();
         out.push(...j.messages);
         want = j.missed ?? [];
-        if (!want.length) { setWaiting(false); return out; }
-        setWaiting(true);
+        if (!want.length) { setWaiting(0); return out; }
+        setWaiting(attempt + 1);
       }
       if (attempt >= 8) throw new Error(res && !res.ok ? await errorOf(res, 'The scan stopped early.') : res ? 'Gmail is busy. Wait a minute, then resume.' : OFFLINE);
       await sleep(1500 * (attempt + 1));
@@ -278,7 +281,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     groupRun.current++;
     setGrouping('idle');
     setPhase('scanning');
-    setWaiting(false);
+    setWaiting(0);
     setError('');
     setResult(null);
     setProgress({ done: 0, of: 0 });
@@ -392,7 +395,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const s = saved;
     setSaved(null);
     setPhase('scanning');
-    setWaiting(false);
+    setWaiting(0);
     setError('');
     setResult(null);
     junk.current = s.toDelete ?? null;
@@ -434,7 +437,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <p className="muted">
                 {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
               </p>
-              {waiting && <p className="muted"><span className="spinner" />Waiting on Gmail</p>}
+              {waiting > 0 && <p className="muted"><span className="spinner" />Waiting on Gmail{waiting > 1 ? ` · try ${waiting}` : ''}</p>}
               {/* The scan runs in this page, so it stops if the app is closed; what it read so far is saved and can be resumed. */}
               <p className={styles.lede}>Keep this screen open until it finishes. If you leave, you can pick up where it stopped.</p>
               {progress.of > 0 && (
@@ -559,7 +562,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
             </span>
           </div>
-          {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.</p>}
+          {grouping === 'failed' && <p className={`muted ${styles.unfit}`}>Couldn&rsquo;t group senders, so these are one per sender.{whyNot && <><br />{whyNot}</>}</p>}
           {/* An apply since this scan has labeled some of what's suggested, so the shares here are out of date. */}
           {appliedAt > scannedAt && phase === 'done' && <p className={`muted ${styles.unfit}`}>You&rsquo;ve applied labels since this scan. Rescan to see what&rsquo;s left.</p>}
           <ul className={`card ${styles.list}`}>

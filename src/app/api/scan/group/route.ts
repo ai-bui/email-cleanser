@@ -22,19 +22,21 @@ const isPattern = (p: unknown): p is Pattern =>
 export async function POST(req: NextRequest) {
   if (!(await accessToken())) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
   const body = await req.json().catch(() => null);
-  const senders: unknown = body?.senders;
-  const patterns: unknown = body?.patterns ?? [];
-  if (!Array.isArray(senders) || !senders.length || senders.length > MAX_SENDERS || !senders.every(isSender)) {
-    return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  if (!Array.isArray(body?.senders) || (body.patterns !== undefined && !Array.isArray(body.patterns))) {
+    return NextResponse.json({ error: 'Bad request', reason: 'The request was malformed.' }, { status: 400 });
   }
-  if (!Array.isArray(patterns) || patterns.length > MAX_PATTERNS || !patterns.every(isPattern)) {
-    return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-  }
+  // An odd sender or subject in real mail is left out rather than failing the whole grouping over it.
+  const senders: Sender[] = body.senders.filter(isSender).slice(0, MAX_SENDERS);
+  const patterns: Pattern[] = (body.patterns ?? []).filter(isPattern).slice(0, MAX_PATTERNS);
+  if (!senders.length) return NextResponse.json({ error: 'Bad request', reason: 'No senders to group.' }, { status: 400 });
   try {
     return NextResponse.json(await groupSenders(senders, patterns));
   } catch (e) {
-    // The page keeps its sender-by-sender suggestions when this fails, so a short message is all it needs.
+    // The page keeps its sender-by-sender suggestions when this fails. It also shows the reason, so a missing key or an
+    // empty balance can be told from a bad moment without opening the server's log.
     console.error(e);
-    return NextResponse.json({ error: 'Could not group senders.' }, { status: 502 });
+    const status = (e as { status?: number }).status;
+    const reason = `${status ? `${status} ` : ''}${e instanceof Error ? e.message : 'Unknown error'}`.slice(0, 160);
+    return NextResponse.json({ error: 'Could not group senders.', reason }, { status: 502 });
   }
 }
