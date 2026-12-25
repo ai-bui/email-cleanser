@@ -244,8 +244,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
   // The server sends back the emails it read and names the ones Gmail turned away (`missed`); only those are asked for
-  // again, so a busy moment never costs a whole batch twice. `onBusy` hears about it, so the scan can slow its beat.
-  const fetchBatch = async (batch: string[], onBusy: () => void): Promise<MessageSummary[]> => {
+  // again after a short wait, so a busy moment never costs a whole batch twice.
+  const fetchBatch = async (batch: string[]): Promise<MessageSummary[]> => {
     const out: MessageSummary[] = [];
     let want = batch;
     for (let attempt = 0; ; attempt++) {
@@ -260,7 +260,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         want = j.missed ?? [];
         if (!want.length) { setWaiting(false); return out; }
         setWaiting(true);
-        onBusy();
       }
       if (attempt >= 8) throw new Error(res && !res.ok ? await errorOf(res, 'The scan stopped early.') : res ? 'Gmail is busy. Wait a minute, then resume.' : OFFLINE);
       await sleep(1500 * (attempt + 1));
@@ -324,15 +323,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     };
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
-    // A batch waits for its start time on the beat. Being turned away stretches the beat a little for the rest of the scan.
-    const base = (BATCH / PER_SECOND) * 1000;
-    let gap = base;
+    // A batch waits for its start time on a steady beat. Being turned away doesn't slow the beat: the few emails Gmail
+    // refuses are asked for again after a short wait, which costs far less than slowing every batch after them.
+    const gap = (BATCH / PER_SECOND) * 1000;
     setTrace({ batches: 0, roundMs: 0, serverMs: 0, calls: 0, turnedAway: 0, slowestMs: 0, gapMs: gap, reason: '' });
     let beat = Date.now();
-    // Slows down fast when Gmail turns emails away, and speeds back up slowly after clean batches, so it settles near the limit instead of bouncing off it.
-    const slower = () => { gap = Math.min(gap * 1.5, 4000); setTrace((t) => ({ ...t, gapMs: gap })); };
-    let busy = false;
-    const onBusy = () => { busy = true; slower(); };
     const worker = async () => {
       while (next < batches.length && !pause.current && !failed) {
         const at = next++;
@@ -341,10 +336,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
         await sleep(start - Date.now());
         if (pause.current) break; // paused during the wait: this batch was never read, so it is read on resume
         try {
-          busy = false;
-          const batchMail = await fetchBatch(batches[at], onBusy);
-          if (!busy && gap > base) { gap = Math.max(base, gap * 0.9); setTrace((t) => ({ ...t, gapMs: gap })); }
-          for (const m of batchMail) {
+          for (const m of await fetchBatch(batches[at])) {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
             got.push(m);
