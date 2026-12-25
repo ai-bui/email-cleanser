@@ -23,11 +23,11 @@ import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, sa
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
-// Gmail lets one account read about 50 emails a second, with about 10 requests open at once, and once a scan goes past
-// either it turns requests away for a while. So the scan reads one batch at a time (the server reads a few of its emails
-// at once), and batches start no faster than a beat a little under that speed.
-const BATCH = 50;
-const PER_SECOND = 40;
+// Google caps each account at 6,000 Gmail units a minute for this app, and reading an email costs 5, so 20 emails a
+// second at most; past that, Gmail turns requests away until the minute clears. So the scan reads one batch at a time,
+// on a steady beat of 18 a second, which leaves room for listing the mailbox and the rest of the app.
+const BATCH = 25;
+const PER_SECOND = 18;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Suggestions need a sender to make up about half a percent of the sample, which reading everything barely improves
 // on, so every scan reads 1,000 emails drawn from the whole mailbox: under a minute, with no size to choose.
@@ -315,7 +315,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     let next = finished.size;
     let failed = false;
     // Each save writes everything read so far, so big scans save less often to keep a phone smooth: every 500 emails, or every 2,000 past 10,000.
-    const every = ids.length > 10000 ? 40 : 10;
+    const every = ids.length > 10000 ? 80 : 20;
     // Only the unbroken run of finished batches counts as safely read.
     const state = () => {
       let safe = 0;

@@ -1,8 +1,9 @@
 // How long Gmail's speed limit makes big jobs take. These are rough, so the screens say "about".
 // Reading speed is measured: each finished scan saves how fast it really went, and the next estimate uses that.
-const READ_PER_MIN = 1500; // emails read per minute until a scan has been timed
+const READ_PER_MIN = 1000; // emails read per minute until a scan has been timed: Google's cap allows about 1,080
 const LABEL_PER_MIN = 15000; // emails labeled per minute; a call changes up to 1,000 at once
-const RATE = 'cleanser.readRate';
+// A new name, so speeds measured while scans were going too fast and being turned away aren't used.
+const RATE = 'cleanser.readRate2';
 
 const savedRate = (): number => {
   try {
