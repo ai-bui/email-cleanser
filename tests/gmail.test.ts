@@ -240,3 +240,20 @@ test('only labels this app made can be deleted, and never a system one', async (
   await assert.rejects(deleteOurLabel('t', 'Label_2', fake), UnsafeRequest); // yours
   assert.deepEqual(deleted, ['Label_1', 'Label_3']);
 });
+
+test('a batch keeps what it read: a deleted email is left out and one Gmail turned away is named to ask again', async () => {
+  const { summariesSettled } = await import('../src/lib/gmail.ts');
+  const ok = (id: string) => JSON.stringify({ id, threadId: 't', labelIds: ['UNREAD'], internalDate: '1', payload: { headers: [{ name: 'From', value: 'Shop <a@shop.com>' }] } });
+  const fake = (async (url: string) => {
+    const id = new URL(url).pathname.split('/').pop()!;
+    if (id === 'gone') return new Response('{}', { status: 404 });
+    if (id === 'busy') return new Response('{}', { status: 500 });
+    return new Response(ok(id));
+  }) as unknown as typeof fetch;
+  const r = await summariesSettled('t', ['a', 'gone', 'busy', 'b'], fake);
+  assert.deepEqual(r.messages.map((m) => m.id), ['a', 'b']);
+  assert.deepEqual(r.missed, ['busy']);
+
+  const signedOut = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
+  await assert.rejects(summariesSettled('t', ['a'], signedOut));
+});

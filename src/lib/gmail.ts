@@ -230,6 +230,23 @@ export async function summaries(token: string, ids: string[], doFetch: Fetch = f
   return raws.map(summarize);
 }
 
+/**
+ * Like `summaries`, but one email Gmail won't give right now doesn't sink the rest: emails it turned away come back as
+ * `missed` to be asked for again, and emails deleted since the scan listed them are left out. Signed out still throws.
+ */
+export async function summariesSettled(token: string, ids: string[], doFetch: Fetch = fetch): Promise<{ messages: MessageSummary[]; missed: string[] }> {
+  const got = await Promise.allSettled(ids.map((id) => gmailFetch<RawMessage>(token, 'GET', `/messages/${id}`, { format: 'metadata', metadataHeaders: META }, doFetch)));
+  const messages: MessageSummary[] = [];
+  const missed: string[] = [];
+  got.forEach((r, i) => {
+    if (r.status === 'fulfilled') return void messages.push(summarize(r.value));
+    const status = r.reason instanceof GmailError ? r.reason.status : 0;
+    if (status === 401) throw r.reason;
+    if (status !== 404) missed.push(ids[i]);
+  });
+  return { messages, missed };
+}
+
 /** One page of messages matching a Gmail search, with sender, subject, and date filled in. */
 export async function listMessages(token: string, opts: { q?: string; labelId?: string; pageToken?: string; max?: number }, doFetch: Fetch = fetch) {
   const query: Record<string, string | string[]> = { maxResults: String(opts.max ?? 25) };

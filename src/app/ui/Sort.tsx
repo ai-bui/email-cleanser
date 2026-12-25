@@ -23,9 +23,10 @@ import { SCAN_TO_DELETE, SCAN_TO_DELETE_OPTIONS, SCAN_UNLABELED, loadSetting, sa
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
-const BATCH = 25;
-// Gmail lets one account read about 50 emails a second, and once a scan goes faster it turns requests away for a while.
-// So batches start on a steady beat a little under that, rather than as fast as they can and then waiting.
+// Gmail lets one account read about 50 emails a second, with about 10 requests open at once, and once a scan goes past
+// either it turns requests away for a while. So the scan reads one batch at a time (the server reads a few of its emails
+// at once), and batches start no faster than a beat a little under that speed.
+const BATCH = 50;
 const PER_SECOND = 40;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Suggestions need a sender to make up about half a percent of the sample, which reading everything barely improves
@@ -240,16 +241,24 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   };
 
   // A few failures in a row are usually just Gmail asking us to slow down, so each batch gets a few tries.
-  // `onBusy` hears when Gmail turned a batch away, so the scan can slow its beat.
+  // The server sends back the emails it read and names the ones Gmail turned away (`missed`); only those are asked for
+  // again, so a busy moment never costs a whole batch twice. `onBusy` hears about it, so the scan can slow its beat.
   const fetchBatch = async (batch: string[], onBusy: () => void): Promise<MessageSummary[]> => {
+    const out: MessageSummary[] = [];
+    let want = batch;
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(`/api/scan/batch?ids=${batch.join(',')}`).catch(() => null); // null: the connection dropped
+      const res = await fetch(`/api/scan/batch?ids=${want.join(',')}`).catch(() => null); // null: the connection dropped
       if (res?.status === 401) throw new SignedOut();
-      if (res?.ok) { setWaiting(false); return (await res.json()).messages; }
-      if (attempt >= 6) throw new Error(res ? await errorOf(res, 'The scan stopped early.') : OFFLINE);
-      // The server already waited a few seconds on Gmail, so a short wait here is usually enough; it grows if not.
-      if (res?.status === 429) { setWaiting(true); onBusy(); }
-      await sleep(res?.status === 429 ? 2000 * (attempt + 1) : 1500 * (attempt + 1));
+      if (res?.ok) {
+        const j: { messages: MessageSummary[]; missed?: string[] } = await res.json();
+        out.push(...j.messages);
+        want = j.missed ?? [];
+        if (!want.length) { setWaiting(false); return out; }
+        setWaiting(true);
+        onBusy();
+      }
+      if (attempt >= 8) throw new Error(res && !res.ok ? await errorOf(res, 'The scan stopped early.') : res ? 'Gmail is busy. Wait a minute, then resume.' : OFFLINE);
+      await sleep(1500 * (attempt + 1));
     }
   };
 
@@ -293,15 +302,16 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     const batches: string[][] = [];
     for (let i = 0; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
     const finished = new Set<number>();
-    for (let i = 0; i < Math.ceil(from / BATCH); i++) finished.add(i);
+    // Rounded down, so a batch only partly read before (or read in a different size) is read again rather than skipped.
+    for (let i = 0; i < Math.floor(from / BATCH); i++) finished.add(i);
     const seen = new Set(got.map((m) => m.id));
     const began = Date.now();
     const had = got.length; // only what this run read counts toward its speed
     let next = finished.size;
     let failed = false;
     // Each save writes everything read so far, so big scans save less often to keep a phone smooth: every 500 emails, or every 2,000 past 10,000.
-    const every = ids.length > 10000 ? 80 : 20;
-    // The two workers can be at different batches, so only the unbroken run of finished ones counts as safely read.
+    const every = ids.length > 10000 ? 40 : 10;
+    // Only the unbroken run of finished batches counts as safely read.
     const state = () => {
       let safe = 0;
       while (finished.has(safe)) safe++;
@@ -309,8 +319,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     };
     live.current = state();
     setProgress({ done: state().next, of: ids.length });
-    // Each batch takes the next start time on the beat before it waits, so the two workers never start together. Being
-    // turned away stretches the beat a little for the rest of the scan.
+    // A batch waits for its start time on the beat. Being turned away stretches the beat a little for the rest of the scan.
     let gap = (BATCH / PER_SECOND) * 1000;
     let beat = Date.now();
     const slower = () => { gap = Math.min(gap * 1.5, 4000); };
@@ -338,7 +347,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       }
     };
     try {
-      await Promise.all([worker(), worker()]);
+      await worker();
     } catch (e) {
       await saveScan(state());
       throw e;
