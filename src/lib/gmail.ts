@@ -261,7 +261,19 @@ export async function listMessages(token: string, opts: { q?: string; labelId?: 
   if (opts.pageToken) query.pageToken = opts.pageToken;
   const page = await gmailFetch<{ messages?: { id: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(token, 'GET', '/messages', query, doFetch);
   const messages = await summaries(token, (page.messages ?? []).map((x) => x.id), doFetch);
-  return { messages, nextPageToken: page.nextPageToken, estimate: page.resultSizeEstimate ?? 0 };
+  // With no search, Gmail's own estimate is a rough guess (a few hundred for a big mailbox), so count from the mailbox
+  // and label totals instead (the mailbox total includes spam and trash, which is close enough for "about"). A search keeps Gmail's estimate, since only it knows what matches.
+  let estimate = page.resultSizeEstimate ?? 0;
+  if (!opts.q && !opts.pageToken) {
+    try {
+      if (opts.labelId) estimate = (await getLabel(token, opts.labelId, doFetch)).messagesTotal ?? estimate;
+      else {
+        const me = await gmailFetch<{ messagesTotal?: number }>(token, 'GET', '/profile', {}, doFetch);
+        if (me.messagesTotal) estimate = me.messagesTotal;
+      }
+    } catch { /* the estimate is only a number to show, so keep Gmail's */ }
+  }
+  return { messages, nextPageToken: page.nextPageToken, estimate };
 }
 
 export async function getMessage(token: string, id: string, doFetch: Fetch = fetch) {

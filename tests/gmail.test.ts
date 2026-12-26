@@ -86,6 +86,18 @@ test('a page of mail gets its sender and subject filled in', async () => {
   assert.equal(page.messages[0].unread, true);
 });
 
+test('with no search, the count is the mailbox total, not Gmail\'s rough estimate', async () => {
+  const fake = (async (url: string) => {
+    const u = String(url);
+    if (u.includes('/messages?')) return new Response(JSON.stringify({ resultSizeEstimate: 201 }));
+    if (u.includes('/profile')) return new Response(JSON.stringify({ messagesTotal: 32000 }));
+    if (u.includes('/labels/Label_1')) return new Response(JSON.stringify({ messagesTotal: 40 }));
+    return new Response('{}');
+  }) as unknown as typeof fetch;
+  assert.equal((await listMessages('t', {}, fake)).estimate, 32000);
+  assert.equal((await listMessages('t', { labelId: 'Label_1' }, fake)).estimate, 40);
+  assert.equal((await listMessages('t', { q: 'x' }, fake)).estimate, 201);
+});
 
 test('ensureLabels makes only the missing labels and returns their ids', async () => {
   const { ensureLabels } = await import('../src/lib/gmail.ts');
