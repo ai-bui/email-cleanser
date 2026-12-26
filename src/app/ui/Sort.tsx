@@ -71,6 +71,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [mergedView, setMergedView] = useState<{ key: string; name: string } | null>(null); // the row whose merged-in labels are showing
   const [pullIn, setPullIn] = useState<{ key: string; name: string } | null>(null); // your own label choosing which suggestions to take in
   const [leave, setLeave] = useState<Record<string, string[]>>({}); // companies taken out of a group, by the group's key
+  // Who To Delete's real search catches across the whole mailbox (the first couple hundred matches), since the scan's
+  // 500 emails miss senders the search still reaches. Null until it arrives; a failure keeps the scan's own list.
+  const [realSenders, setRealSenders] = useState<{ d: string; name: string; count: number }[] | null>(null);
+  const [realBusy, setRealBusy] = useState(false);
+  const [typedSender, setTypedSender] = useState(''); // a sender typed into the To Delete leave-out sheet
   const [leaveDelete, setLeaveDelete] = useState(false); // choosing senders to keep out of To Delete
   const [leaveView, setLeaveView] = useState<string | null>(null); // the group whose companies are showing
   const [mergeAsk, setMergeAsk] = useState<{ src: Category; target: { key: string; name: string } } | null>(null);
@@ -172,6 +177,33 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     // A picked suggestion carries its pick to the row it joined.
     if (keptKey(src.key) && !keptKey(target.key)) saveRules([...loadRules(), { key: target.key, name: target.name, q: '' }]);
     refreshPicks(next, [src.key, target.key]);
+  };
+
+  // Asks Gmail for the emails To Delete's search matches, a page at a time, and tallies their senders.
+  const loadRealSenders = async (q: string) => {
+    setRealBusy(true);
+    const tally = new Map<string, { name: string; count: number }>();
+    let page = '';
+    try {
+      for (let i = 0; i < 8; i++) {
+        const params = new URLSearchParams({ q });
+        if (page) params.set('page', page);
+        const res = await fetch(`/api/messages?${params}`);
+        if (res.status === 401) { setRealBusy(false); return onSignedOut(); }
+        if (!res.ok) break;
+        const j = (await res.json()) as { messages: { fromName: string; fromAddress: string }[]; nextPageToken?: string };
+        for (const m of j.messages) {
+          const d = rootDomain(m.fromAddress);
+          const cur = tally.get(d) ?? { name: m.fromName, count: 0 };
+          cur.count++;
+          tally.set(d, cur);
+        }
+        setRealSenders([...tally].map(([d, v]) => ({ d, ...v })));
+        if (!j.nextPageToken) break;
+        page = j.nextPageToken;
+      }
+    } catch { /* offline: the list from the scan stays */ }
+    setRealBusy(false);
   };
 
   // Takes a company out of a group (or puts it back). A picked group's saved search follows.
@@ -678,7 +710,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                           </ul>
                           {c.q && <DeleteSearch q={c.q} />}
                           <div className={styles.parts}>
-                            <button className="chip" onClick={() => setLeaveDelete(true)}>Leave Senders Out…</button>
+                            <button className="chip" onClick={() => { setLeaveDelete(true); setRealSenders(null); if (c.q) void loadRealSenders(c.q); }}>Leave Senders Out…</button>
                           </div>
                           {!!leave.delete?.length && (
                             <>
@@ -809,27 +841,44 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           cur.count++;
           tally.set(d, cur);
         }
-        const senders = [...tally].sort((a, b) => b[1].count - a[1].count);
+        // What Gmail says the search catches comes first; senders the scan saw fill in what it hasn't reached yet.
+        const out = new Set(leave.delete ?? []);
+        const all = new Map<string, { name: string; count: number }>(tally);
+        for (const r of realSenders ?? []) if (!out.has(r.d)) all.set(r.d, { name: r.name, count: Math.max(r.count, all.get(r.d)?.count ?? 0) });
+        const senders = [...all].sort((a, b) => a[1].name.localeCompare(b[1].name, undefined, { sensitivity: 'base' }));
         return (
           <Sheet title="Leave Senders Out Of To Delete" onClose={() => setLeaveDelete(false)}>
-            <p className={`muted ${styles.foldNote}`}>Tap a sender to keep all its mail out of To Delete. You can put it back anytime.</p>
+            <form className={styles.rename} onSubmit={(e) => {
+              e.preventDefault();
+              // An address or a website both mean the company: ann@news.gap.com and www.gap.com become gap.com.
+              const d = typedSender.trim().toLowerCase().replace(/^.*@/, '').replace(/^https?:\/\//, '').replace(/[/?#].*$/, '');
+              if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) return;
+              setLeft('delete', rootDomain(`x@${d}`), true);
+              setTypedSender('');
+            }}>
+              <input className="field" value={typedSender} maxLength={80} placeholder="Sender or website, like gap.com" aria-label="Sender to leave out" autoCapitalize="none" autoCorrect="off" onChange={(e) => setTypedSender(e.target.value)} />
+              <button className="btn btnPrimary btnSmall">Add</button>
+            </form>
+            <p className={`muted ${styles.foldNote}`}>Or tap a sender below. You can put either back anytime.</p>
             <ul className={styles.foldList}>
               {senders.map(([d, v]) => (
                 <li key={d}><button onClick={() => { setLeft('delete', d, true); if (senders.length <= 1) setLeaveDelete(false); }}><span>{v.name}<small className="muted"> · {v.count.toLocaleString()}</small></span></button></li>
               ))}
             </ul>
-            {!senders.length && <p className="muted">No senders left to take out.</p>}
+            {realBusy && <p className="muted">Checking Gmail for more senders…</p>}
+            {!senders.length && !realBusy && <p className="muted">No senders left to take out.</p>}
           </Sheet>
         );
       })()}
       {leaveView && (() => {
         const c = cats.find((x) => x.key === leaveView);
         // A group lists its companies; any other row lists the senders of its scanned emails.
-        const choices = c?.parts ?? (() => {
+        const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        const choices = [...(c?.parts ?? [])].sort(byName).concat(c?.parts ? [] : (() => {
           const t = new Map<string, { name: string; q: string; count: number }>();
           for (const id of c?.ids ?? []) { const m = byId.get(id); if (!m) continue; const q = `from:${rootDomain(m.fromAddress)}`; const cur = t.get(q) ?? { name: m.fromName, q, count: 0 }; cur.count++; t.set(q, cur); }
-          return [...t.values()].sort((a, b) => b.count - a.count);
-        })();
+          return [...t.values()].sort(byName);
+        })());
         return (
           <Sheet title={`Leave Out Of ${c ? nameOf(c) : 'Label'}`} onClose={() => setLeaveView(null)}>
             <p className={`muted ${styles.foldNote}`}>Tap a company to keep it out of this label. You can put it back anytime.</p>
