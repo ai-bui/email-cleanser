@@ -49,6 +49,17 @@ export const loadMerges = (): Record<string, string> => {
 };
 export const saveMerges = (merges: Record<string, string>) => localStorage.setItem(mine(MERGES), JSON.stringify(merges));
 
+// Companies taken out of a suggested group, keyed by the group's key, as the search for each company.
+const LEAVE = 'cleanser.leave';
+export const loadLeave = (): Record<string, string[]> => {
+  try {
+    return JSON.parse(localStorage.getItem(mine(LEAVE)) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+export const saveLeave = (leave: Record<string, string[]>) => localStorage.setItem(mine(LEAVE), JSON.stringify(leave));
+
 // An apply in progress: the emails for each label, saved before it starts so it can carry on after an interruption.
 // How far it got is in the run saved under the same `at`.
 // `q` is the label's search, and `filters` says to make a Gmail filter from it once the labeling is done.

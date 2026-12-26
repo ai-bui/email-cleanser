@@ -34,7 +34,6 @@
 .panel { flex: 0 0 100%; padding: 0 14px 14px; }
 .panel :global(.muted) { margin: 0 0 12px; }
 .panel .actions { margin: 0; }
-.panel .actions.three { grid-template-columns: repeat(3, 1fr); }
 .panel .actions button { justify-content: center; padding: 0 8px; white-space: nowrap; }
 .panelHead { margin: 0 0 6px; }
 .keep { flex: none; width: 52px; align-self: stretch; display: grid; place-items: center; background: none; border: 0; padding: 0; }

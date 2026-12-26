@@ -16,6 +16,8 @@ export type Category = {
   topSenders: string[];
   /** For a group, each company in it with how many scanned emails it sent, busiest first. */
   parts?: { name: string; q: string; count: number }[];
+  /** Companies you took out of this group, with the scanned emails each had. The search skips them. */
+  left?: { name: string; q: string; count: number }[];
   /** For To Delete, the kinds of mail it's made of, each of which can be switched off. */
   rows?: DeleteRow[];
 };
@@ -305,7 +307,7 @@ export type MergedIn = { key: string; name: string; count: number; q: string };
  * target is a row in the list and not itself merged, so a stale one just shows the suggestion again. `extraTargets` are
  * rows that aren't suggestions (your own labels). `into` says what joined each row, for undoing it.
  */
-export function applyMerges(cats: Category[], merges: Record<string, string>, nameOf: (c: Category) => string, extraTargets: string[] = []) {
+export function applyMerges(cats: Category[], merges: Record<string, string>, nameOf: (c: Category) => string, extraTargets: string[] = [], leave: Record<string, string[]> = {}, domainOf: (id: string) => string = () => '') {
   const alive = new Set([...cats.map((c) => c.key), ...extraTargets]);
   const aims = (c: Category) => c.kind !== 'delete' && !!merges[c.key] && merges[c.key] !== c.key && alive.has(merges[c.key]);
   const aimed = new Set(cats.filter(aims).map((c) => c.key));
@@ -330,5 +332,21 @@ export function applyMerges(cats: Category[], merges: Record<string, string>, na
       ...(parts ? { parts } : {}),
     };
   });
-  return { cats: out, into };
+  // Companies left out of a group drop from its count, and its search skips them.
+  const trimmed = out.map((c): Category => {
+    const skip = new Set(leave[c.key] ?? []);
+    // A row with no company list (a Gmail tab, a repeated subject) leaves senders out by their address, `from:domain`.
+    if (!c.parts && skip.size) {
+      const gone = new Map<string, number>();
+      const ids = c.ids.filter((id) => { const q = `from:${domainOf(id)}`; if (!skip.has(q)) return true; gone.set(q, (gone.get(q) ?? 0) + 1); return false; });
+      const left = [...skip].map((q) => ({ name: q.slice(5), q, count: gone.get(q) ?? 0 }));
+      return { ...c, ids, count: ids.length, share: c.count ? c.share * (ids.length / c.count) : 0, q: `(${c.q}) -(${left.map((p) => p.q).join(' OR ')})`, left };
+    }
+    const left = c.parts?.filter((p) => skip.has(p.q)) ?? [];
+    if (!left.length || !c.parts) return c;
+    const gone = left.reduce((t, p) => t + p.count, 0);
+    const count = Math.max(0, c.count - gone);
+    return { ...c, count, share: c.count ? c.share * (count / c.count) : 0, q: `(${c.q}) -(${left.map((p) => p.q).join(' OR ')})`, parts: c.parts.filter((p) => !skip.has(p.q)), left };
+  });
+  return { cats: trimmed, into };
 }

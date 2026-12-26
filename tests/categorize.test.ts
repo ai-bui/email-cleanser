@@ -171,3 +171,24 @@ test('a merged suggestion joins the row it went into, and a merge that cannot ho
   assert.deepEqual(applyMerges([shop, deals, bank], { deals: 'shop', shop: 'bank' }, nameOf).cats.map((c) => c.key), ['deals', 'bank']);
   assert.equal(joinQ(['a']), 'a');
 });
+
+test('a company left out of a group leaves its count, and the search skips it', () => {
+  const group = { key: 'group:shop', name: 'Shopping', q: 'from:(amazon.com OR etsy.com)', kind: 'group' as const, count: 10, share: 0.5, ids: [], topSenders: [],
+    parts: [{ name: 'Amazon', q: 'from:amazon.com', count: 7 }, { name: 'Etsy', q: 'from:etsy.com', count: 3 }] };
+  const { cats } = applyMerges([group], {}, (c) => c.name, [], { 'group:shop': ['from:amazon.com'] });
+  assert.equal(cats[0].count, 3);
+  assert.equal(cats[0].q, '(from:(amazon.com OR etsy.com)) -(from:amazon.com)');
+  assert.deepEqual(cats[0].parts?.map((p) => p.name), ['Etsy']);
+  assert.deepEqual(cats[0].left?.map((p) => p.name), ['Amazon']);
+  assert.equal(applyMerges([group], {}, (c) => c.name).cats[0].count, 10);
+});
+
+test('a sender left out of a row with no company list leaves its count, and the search skips it', () => {
+  const tab = { key: 'promotions', name: 'Promotions', q: 'category:promotions', kind: 'builtin' as const, count: 3, share: 0.3, ids: ['a', 'b', 'c'], topSenders: [] };
+  const dom: Record<string, string> = { a: 'amazon.com', b: 'amazon.com', c: 'gap.com' };
+  const { cats } = applyMerges([tab], {}, (c) => c.name, [], { promotions: ['from:amazon.com'] }, (id) => dom[id]);
+  assert.equal(cats[0].count, 1);
+  assert.deepEqual(cats[0].ids, ['c']);
+  assert.equal(cats[0].q, '(category:promotions) -(from:amazon.com)');
+  assert.equal(cats[0].left?.[0].count, 2);
+});
