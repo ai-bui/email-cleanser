@@ -99,3 +99,5 @@
 .tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; background: var(--card); }
 .tickOn { background: var(--spruce); border-color: var(--spruce); color: #f6f4ec; }
 .movedTag { color: var(--needle); font-size: 12px; }
+/* The row rules for a sender's name would stretch the tick box into an oval, so it keeps its own size here. */
+.people .tick { flex: none; width: 22px; height: 22px; overflow: visible; }
