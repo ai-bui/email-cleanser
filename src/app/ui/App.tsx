@@ -7,7 +7,7 @@ import { ArrowIcon, CheckIcon, CloseIcon, MailIcon, PlusIcon, SearchIcon, Shield
 import { cleanName } from '@/lib/customRule';
 import { Info } from './Info';
 import { Label } from './Label';
-import { About, Help } from './Pages';
+import { Help } from './Pages';
 import { Confirm } from './Confirm';
 import { OFFLINE, PARENT, SignedOut, errorOf, gather, isOurs, labelNameFor, moveTo, newestWords, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
@@ -83,7 +83,7 @@ export function App() {
   const [fromList, setFromList] = useState(false); // opened from a label's email list, so the sheet gets a Back button to that list
   const [dismiss, setDismiss] = useState(0); // bumps when an email opened from a list is closed with X, so the list closes too
   const [menu, setMenu] = useState(false);
-  const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
+  const [page, setPage] = useState<'help' | null>(null); // a help page opened from the account drawer
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
   const [expired, setExpired] = useState(false); // signed out by Google rather than by Sign Out, so the sign-in screen says why
@@ -545,9 +545,7 @@ export function App() {
       {menu && (
         <Sheet banner={<><Logo size={26} /><b className="serif">Email Cleanser</b></>} onClose={() => setMenu(false)}>
           <ul className={styles.menu}>
-            {([['help', 'How It Works'], ['about', 'About']] as const).map(([id, name]) => (
-              <li key={id}><button onClick={() => { setMenu(false); setPage(id); }}>{name}<ArrowIcon /></button></li>
-            ))}
+            <li><button onClick={() => { setMenu(false); setPage('help'); }}>How It Works<ArrowIcon /></button></li>
           </ul>
           <div className={styles.account}>
             <Avatar name={me} size={52} />
@@ -558,7 +556,6 @@ export function App() {
       )}
 
       {page === 'help' && <Help onClose={() => setPage(null)} />}
-      {page === 'about' && <About onClose={() => setPage(null)} />}
 
       {toast && <Toast text={toast.text} onUndo={toast.run ? () => askUndo(toast.run!) : undefined} onDismiss={() => setToast(null)} />}
       {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} tone={ask.tone} onCancel={() => setAsk(null)} onConfirm={() => { const go = ask.go; setAsk(null); go(); }} />}
