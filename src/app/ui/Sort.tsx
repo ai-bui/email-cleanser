@@ -826,7 +826,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <p className={`muted ${styles.foldNote}`}>{list[0]?.[0] ?? company.domain}</p>
             )}
             <div className={styles.companyActions}>
-              <button className="btn btnSoft" onClick={() => { const q = `from:${partial ? (chosen.length === 1 ? chosen[0] : `(${chosen.join(' OR ')})`) : company.domain}`; setCompany(null); afterSheet(() => onSearch(q)); }}>Show Its Mail</button>
+              <button className="btn btnSoft" onClick={() => { const q = `from:${partial ? (chosen.length === 1 ? chosen[0] : `(${chosen.join(' OR ')})`) : company.domain}`; setCompany(null); afterSheet(() => onSearch(q)); }}>{partial ? `Show Mail From ${chosen.length} Selected` : 'Show All Mail'}</button>
               <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick({ ...c, addresses: chosen }); }}>{partial ? `Move ${chosen.length} Selected To…` : 'Move All To…'}</button>
               <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, partial ? chosen.map((a) => `from:${a}`) : `from:${c.domain}`, true); }}>{partial ? `Remove ${chosen.length} Selected` : 'Remove All From Label'}</button>
             </div>
