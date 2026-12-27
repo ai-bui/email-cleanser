@@ -10,21 +10,25 @@ export type SavedScan = { savedAt: number; size: number; total: number; ids: str
 const DAY = 24 * 60 * 60 * 1000; // the mailbox changes, so an old scan isn't worth carrying on
 const NAME = 'cleanser';
 const STORE = 'scan';
+const MAIL = 'mail';
 
 const open = () =>
   new Promise<IDBDatabase>((ok, fail) => {
-    const req = indexedDB.open(NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = indexedDB.open(NAME, 2);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+      if (!req.result.objectStoreNames.contains(MAIL)) req.result.createObjectStore(MAIL);
+    };
     req.onsuccess = () => ok(req.result);
     req.onerror = () => fail(req.error);
   });
 
-async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+async function run<T>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T | null> {
   try {
     const db = await open();
     return await new Promise<T>((ok, fail) => {
-      const tx = db.transaction(STORE, mode);
-      const req = go(tx.objectStore(STORE));
+      const tx = db.transaction(store, mode);
+      const req = go(tx.objectStore(store));
       tx.oncomplete = () => { db.close(); ok(req.result); };
       tx.onerror = tx.onabort = () => { db.close(); fail(tx.error); };
     });
@@ -74,4 +78,27 @@ export async function loadScan(): Promise<SavedScan | null> {
     return null;
   }
   return s;
+}
+
+// Emails read in earlier scans, kept so a rescan only has to read the ones it hasn't seen: reading is what takes the
+// time, since Gmail limits how fast. Sender, subject, and date only, never the text, and only in this browser. They go
+// stale (read, labeled, moved), so one is trusted for a month, and the pile is capped to stay small.
+const REMEMBER_FOR = 30 * DAY;
+const REMEMBER_MAX = 6000;
+type Remembered = { m: MessageSummary; at: number }[];
+
+export async function loadMail(): Promise<Map<string, MessageSummary>> {
+  const all = (await run<Remembered | undefined>('readonly', (st) => st.get(mine('mail')), MAIL)) ?? [];
+  const fresh = Date.now() - REMEMBER_FOR;
+  return new Map(all.filter((r) => r.at > fresh).map((r) => [r.m.id, r.m]));
+}
+
+export async function rememberMail(got: MessageSummary[]) {
+  const old = (await run<Remembered | undefined>('readonly', (st) => st.get(mine('mail')), MAIL)) ?? [];
+  const now = Date.now();
+  const fresh = now - REMEMBER_FOR;
+  const have = new Set(got.map((m) => m.id));
+  // What was just read comes first, so when the pile is full it's the oldest that go.
+  const next: Remembered = [...got.map((m) => ({ m, at: now })), ...old.filter((r) => !have.has(r.m.id) && r.at > fresh)].slice(0, REMEMBER_MAX);
+  await run('readwrite', (st) => st.put(next, mine('mail')), MAIL);
 }

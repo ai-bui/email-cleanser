@@ -17,21 +17,21 @@ import { Check } from './Check';
 import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
-import { clearScan, loadResult, loadScan, saveResult, saveScan, type SavedScan } from './scanStore';
+import { clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
 import { SCAN_UNLABELED, loadCustom, loadFlag, loadLeave, loadMerges, loadMoves, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveLeave, saveMerges, saveMoves, saveNames, saveRules, type SavedRule } from './rules';
 import { Sheet } from './Sheet';
 import styles from './Sort.module.css';
 
-// Google caps each account at 6,000 Gmail units a minute for this app, and reading an email costs 5, so 20 emails a
+// Google now caps each account at 15,000 Gmail units a minute for this app, and reading an email costs 5, so 50 emails a
 // second at most; past that, Gmail turns requests away until the minute clears. So the scan reads one batch at a time,
-// on a steady beat of 15 a second, which leaves room for listing the mailbox (spent in the same minute) and for retries.
+// on a steady beat of 30 a second, which leaves room for listing the mailbox (spent in the same minute) and for retries.
 const BATCH = 25;
-const PER_SECOND = 15;
+const PER_SECOND = 30;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Suggestions need a sender to make up about 1% of the sample (5 emails), which reading far more barely improves
-// on, so every scan reads 500 emails drawn from the whole mailbox: under a minute, with no size to choose.
-const SAMPLE = 500;
+// on, so every scan reads 1,000 emails drawn from the whole mailbox, reusing ones read before, with no size to choose.
+const SAMPLE = 1000;
 
 // The suggestion whose emails are showing.
 type Open = { kind: 'cat'; key: string };
@@ -357,7 +357,14 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       const q = unlabeled ? without((await countedLabels()).filter((l) => isOurs(l.name)).map((l) => l.name)) : '';
       const all = await gather(q, (found) => setProgress({ done: found, of: 0 }));
       if (!all.length) throw new Error(unlabeled ? 'All your mail already has a label from this app.' : 'No mail was found.');
-      await read(pickSample(all, SAMPLE), [], 0, all.length, SAMPLE, unlabeled);
+      // Emails read in earlier scans come first, since they cost nothing; random ones fill the rest. Only whole batches
+      // of them count as done, so a resumed scan lines up with where its batches begin.
+      const cached = await loadMail();
+      const have = all.filter((id) => cached.has(id));
+      const keep = pickSample(have, have.length - (have.length % BATCH) > SAMPLE ? SAMPLE : have.length - (have.length % BATCH));
+      const kept = new Set(keep);
+      const fresh = pickSample(all.filter((id) => !kept.has(id)), SAMPLE - keep.length);
+      await read([...keep, ...fresh], keep.map((id) => cached.get(id)!), keep.length, all.length, SAMPLE, unlabeled);
     } catch (e) {
       failScan(e);
     }
@@ -425,10 +432,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       await worker();
     } catch (e) {
       await saveScan(state());
+      rememberMail(got);
       throw e;
     }
     if (pause.current) {
       await saveScan(state());
+      rememberMail(got);
       setSaved({ ...state(), savedAt: Date.now() });
       setPhase('idle');
       showLast();
@@ -436,6 +445,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     }
     if (!got.length) throw new Error('No mail was read. Try again.');
     saveReadRate(got.length - had, Date.now() - began);
+    rememberMail(got);
     saveResult({ total: all, got, unlabeled });
     clearScan();
     setSaved(null);

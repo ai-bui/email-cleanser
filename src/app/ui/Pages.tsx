@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan 500 emails picked at random from all your mail; it takes under a minute. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions are kinds of mail, like Receipts and Orders, Money and Bills, Accounts and Security, and Promotions. Claude places each sender by what its mail is, and splits one sender&rsquo;s mail when it differs: Venmo receipts under Money and Bills, its ads under Promotions.</p>
+          <p>On the Labels tab, scan 1,000 emails picked at random from all your mail. The first scan takes a couple of minutes; later ones are quicker, since emails it has already read are remembered in this browser. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions are kinds of mail, like Receipts and Orders, Money and Bills, Accounts and Security, and Promotions. Claude places each sender by what its mail is, and splits one sender&rsquo;s mail when it differs: Venmo receipts under Money and Bills, its ads under Promotions.</p>
         </li>
         <li>
           <b>Pick Labels</b>
@@ -46,7 +46,7 @@ export function About({ onClose }: { onClose: () => void }) {
         <h3 className="eyebrow">Your Mail</h3>
         <p>It adds, removes, and deletes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
-        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, with the subjects that repeat in their mail, numbers blanked out. Claude sorts them into kinds of mail, like receipts, bills, and promotions. Email text, and anything from people you know, is never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
+        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, with the subjects that repeat in their mail, numbers blanked out. Claude sorts them into kinds of mail, like receipts, bills, and promotions. Email text, and anything from people you know, is never sent. Your sign-in sits in an encrypted cookie, and your picks, run history, and the sender, subject, and date of emails already scanned stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
       </div>
     </Sheet>
   );
