@@ -693,8 +693,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <Check
                 checked={onlyNew}
                 onChange={(on) => { setOnlyNew(on); saveFlag(SCAN_UNLABELED, on); }}
-                title="Only Unlabeled Mail"
-                note={onlyNew ? 'Skips mail that already has a label from this app' : 'Samples from all your mail'}
+                title="Skip Labeled Mail"
+                note={onlyNew ? 'Scans only mail with no label from this app' : 'Scans all your mail, labeled or not'}
               />
               {/* Opened again with Rescan, so there's a way back to the suggestions without scanning. */}
               {result ? (

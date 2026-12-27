@@ -478,8 +478,8 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
           <Check
             checked={onlyNew}
             onChange={(on) => { setOnlyNew(on); saveFlag(APPLY_UNLABELED, on); }}
-            title="Only Unlabeled Mail"
-            note={onlyNew ? 'Leaves mail with a label from this app as it is' : 'Mail with an older label from this app moves to the new one'}
+            title="Skip Labeled Mail"
+            note={onlyNew ? 'Mail already labeled by this app stays as it is' : 'Mail already labeled by this app can move to a new label'}
           />
           <Check
             checked={willFilter}

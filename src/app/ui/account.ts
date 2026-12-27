@@ -1,6 +1,6 @@
 // Picks, custom labels, run history, and saved scans belong to one Gmail account. Sign-in lets you choose among several,
 // so each of those is kept under the signed-in address; switching accounts never shows or undoes another one's work.
-// Preferences such as Only Unlabeled Mail stay shared, since they're about how you like to work, not about a mailbox.
+// Preferences such as Skip Labeled Mail stay shared, since they're about how you like to work, not about a mailbox.
 let current = '';
 
 // What was saved before this split had no address on it. The first account to sign in afterwards takes it over.

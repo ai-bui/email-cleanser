@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan 1,000 emails picked at random from all your mail. The first scan takes a couple of minutes; later ones are quicker, since emails it has already read are remembered in this browser. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions are kinds of mail, like Receipts and Orders, Money and Bills, Accounts and Security, and Promotions. Claude places each sender by what its mail is, and splits one sender&rsquo;s mail when it differs: Venmo receipts under Money and Bills, its ads under Promotions.</p>
+          <p>On the Labels tab, scan 1,000 emails picked at random from all your mail. The first scan takes a couple of minutes; later ones are quicker, since emails it has already read are remembered in this browser. Check Skip Labeled Mail to leave out mail this app already labeled. Suggestions are kinds of mail, like Receipts and Orders, Money and Bills, Accounts and Security, and Promotions. Claude places each sender by what its mail is, and splits one sender&rsquo;s mail when it differs: Venmo receipts under Money and Bills, its ads under Promotions.</p>
         </li>
         <li>
           <b>Pick Labels</b>
@@ -18,7 +18,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Apply Labels</b>
-          <p>On the Apply tab, preview your picks, then apply them. A label goes on all matching mail, not just the sample. Each email keeps one label from this app: mail with an older one moves to the new one, unless you check Only Unlabeled Mail. Undo any apply from Recent Runs.</p>
+          <p>On the Apply tab, preview your picks, then apply them. A label goes on all matching mail, not just the sample. Each email keeps one label from this app: mail with an older one moves to the new one, unless you check Skip Labeled Mail. Undo any apply from Recent Runs.</p>
         </li>
         <li>
           <b>Label From the Mail Tab</b>
