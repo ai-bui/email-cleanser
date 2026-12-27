@@ -345,7 +345,7 @@ export function Logo({ size = 36, bare = false }: { size?: number; bare?: boolea
       </defs>
       {!bare && <rect width="48" height="48" rx="12" fill={`url(#l${id})`} />}
       <rect x="7" y="12" width="34" height="24" rx="4.5" fill="#f2efe4" />
-      <path d="M5 10 H43 L24 27.5 Z" fill="#ddd7c4" clipPath={`url(#c${id})`} />
+      <path d="M5 10 H43 L24 27.5 Z" fill="#aaa388" clipPath={`url(#c${id})`} />
       <path d="M24 16 L28.8 22.5 H26.6 L31 29.5 H17 L21.4 22.5 H19.2 Z" fill="#1d4a3c" stroke="#f2efe4" strokeWidth="1.6" strokeLinejoin="round" paintOrder="stroke" />
     </svg>
   );
