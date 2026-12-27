@@ -103,10 +103,19 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   const sorted = [...sample].sort((a, b) => b.date - a.date);
   const byId = new Map(sample.map((m) => [m.id, m]));
 
+  // A Gmail tab or receipt search that shares a name with one of Claude's labels is told apart from it: it gets what that label missed.
+  const taken = new Set(Object.values(groupMap).flatMap((g) => [g.name, ...(g.splits ?? []).map((x) => x.name)]));
+  const builtin = PRIORITY.map((key) => BUILTIN.find((b) => b.key === key)!).map((b) => (taken.has(b.name) ? { ...b, name: `Other ${b.name}` } : b));
+
+  // A sender Claude didn't place only gets a row of its own for mail Gmail's own signals can't place (its tab, receipts,
+  // a mailing list). Everything else about it goes where that mail belongs, so "From a sender" stays the rare case.
+  const signal = (m: MessageSummary) => builtin.find((x) => x.key !== 'old' && x.test(m, now));
+
   // Which senders are busy enough for their own category, judged on the whole sample before anything is claimed.
   const groups = new Map<string, { name: string; q: string; count: number }>();
   for (const m of sorted) {
     const g = senderOf(m);
+    if (!g.key.startsWith('group:') && signal(m)) continue;
     const cur = groups.get(g.key) ?? { name: g.name, q: g.q, count: 0 };
     cur.count++;
     groups.set(g.key, cur);
@@ -129,16 +138,12 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   }
   const busyT = new Map([...tgroups].filter(([, g]) => g.count >= Math.max(6, Math.ceil(n * 0.004))).sort((a, b) => b[1].count - a[1].count).slice(0, 10));
 
-  // A Gmail tab or receipt search that shares a name with one of Claude's labels is told apart from it: it gets what that label missed.
-  const taken = new Set(Object.values(groupMap).map((g) => g.name));
-  const builtin = PRIORITY.map((key) => BUILTIN.find((b) => b.key === key)!).map((b) => (taken.has(b.name) ? { ...b, name: `Other ${b.name}` } : b));
-
   const claimed = new Map<string, { key: string; name: string; q: string; kind: Category['kind']; ids: string[] }>();
   const unmatched: string[] = [];
   for (const m of sorted) {
     const g = senderOf(m);
     let hit: { key: string; name: string; q: string; kind: Category['kind'] } | undefined;
-    if (busy.has(g.key)) hit = { key: g.key, name: g.name, q: g.q, kind: g.key.startsWith('group:') ? 'group' : 'sender' };
+    if (busy.has(g.key) && (g.key.startsWith('group:') || !signal(m))) hit = { key: g.key, name: g.name, q: g.q, kind: g.key.startsWith('group:') ? 'group' : 'sender' };
     else if (template.get(m.id) && busyT.has(template.get(m.id)!.key)) {
       const t = template.get(m.id)!;
       hit = { key: t.key, name: t.name, q: t.q, kind: 'subject' };
@@ -164,6 +169,15 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
     return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
   });
+  // Two suggestions never share a name: the one that isn't one of Claude's labels (a Gmail tab, a sender, a subject) gives way.
+  const seen = new Set(categories.filter((c) => c.kind === 'group').map((c) => c.name.toLowerCase()));
+  for (const c of categories) {
+    if (c.kind === 'group') continue;
+    let name = c.name;
+    while (seen.has(name.toLowerCase())) name = `Other ${name}`;
+    seen.add(name.toLowerCase());
+    c.name = name;
+  }
   categories.sort((a, b) => b.count - a.count);
   return { categories, sampleSize: n, unmatched: unmatched.length };
 }

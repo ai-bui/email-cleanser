@@ -103,3 +103,13 @@ test('a sender moved by hand leaves its label for the one chosen, which is made 
   assert.equal(domainFrom('https://www.gap.com/sale?x=1'), 'gap.com');
   assert.equal(domainFrom('Gap'), null);
 });
+
+test('two suggestions never share a name: a Gmail tab gives way to Claude\'s label of the same name', () => {
+  const promo = (n: number) => ({ ...mail(`a${n}@shop.com`, 'Shop'), labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] });
+  const sample = [...Array.from({ length: 8 }, (_, i) => promo(i)), ...Array.from({ length: 8 }, (_, i) => ({ ...mail(`b@other${i}.com`, 'Other'), labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] }))];
+  // Only shop.com is in Claude's Promotions, so the Gmail tab still catches the small senders, and must not reuse the name.
+  const { categories } = propose(sample, NOW, groupOf([{ name: 'Promotions', domains: ['shop.com'] }]));
+  const names = categories.map((c) => c.name.toLowerCase());
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(names.includes('promotions') && names.includes('other promotions'));
+});

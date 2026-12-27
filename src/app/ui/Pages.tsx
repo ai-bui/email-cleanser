@@ -14,7 +14,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Pick Labels</b>
-          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, merge it into another label (Local Deals into Shopping, say; tap its chip there to undo), see the emails it found, or search all your mail for it. Open a label to see its companies: tap one to move it to another label or leave it out, or tap Add Sender to put one in. You can also make your own labels, or start from a Starter Pack.</p>
+          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, merge it into another label (Local Deals into Shopping, say; tap its chip there to undo), see the emails it found, or search all your mail for it. Open a label to see its companies: tap one to move it to another label or remove it, or tap Add Sender to put one in. You can also make your own labels, or start from a Starter Pack.</p>
         </li>
         <li>
           <b>Apply Labels</b>

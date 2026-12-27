@@ -88,7 +88,7 @@ categories: put each sender in the one label that fits most of its mail. The lab
 ${kinds}
 - A store or brand that mostly sends sales and marketing goes in Promotions, even if it also sends receipts. Receipts are handled below.
 - A bank, card, or payment app goes in Money and Bills, even though it also sends alerts.
-- Leave out any sender you can't place with confidence rather than guessing. Use each label's exact name.
+- Place every sender. When unsure, pick the closest label; Notifications is for anything that fits nowhere else. Leave out only a sender that is clearly one person, not a company. Use each label's exact name.
 
 splits: from the subject patterns (# stands for a number), the ones that belong in a different label than their sender's. Examples: a store's "your order has shipped" goes in Shipping and Delivery, its "your receipt" in Receipts and Orders, a payment app's "sale ends" in Promotions, and a bank's "new sign in" in Accounts and Security.
 - Group them by the label they belong in, using the label names above.

@@ -80,3 +80,13 @@
 /* The company sheet: three plain actions, and a way back for a company you moved. */
 .companyActions { display: grid; gap: 8px; }
 .linkBtn { background: none; border: 0; padding: 0; color: var(--needle); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+/* An opened suggestion's senders: plain rows with the count on the right, and two small links under them. */
+.people { margin: 0 0 6px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.people li { border-bottom: 1px solid var(--line); }
+.people li:last-child { border-bottom: 0; }
+.people button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 12px; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: 14.5px; }
+.people button:active { background: var(--mist); }
+.people span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people small { color: var(--muted); font-size: 12.5px; }
+.people svg { flex: none; color: var(--faint); }
+.peopleMore { display: flex; justify-content: space-between; margin: 0 0 12px; font-size: 13.5px; }

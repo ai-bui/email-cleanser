@@ -23,7 +23,7 @@ test('webmail senders stay separate, company mail is grouped', () => {
 
 test('each email lands in one category, the most specific that fits', () => {
   const sample = [
-    ...Array.from({ length: 6 }, () => mail({ fromAddress: 'deals@shop.com', fromName: 'Shop', labelIds: ['CATEGORY_PROMOTIONS'], hasUnsubscribe: true })),
+    ...Array.from({ length: 6 }, () => mail({ fromAddress: 'deals@shop.com', fromName: 'Shop' })),
     mail({ subject: 'Your order has shipped', hasUnsubscribe: true }),
     mail({ labelIds: ['CATEGORY_PROMOTIONS'], hasUnsubscribe: true }),
     mail({ labelIds: ['CATEGORY_PROMOTIONS'] }),
@@ -32,7 +32,7 @@ test('each email lands in one category, the most specific that fits', () => {
   ];
   const p = propose(sample, NOW);
   const by = (k: string) => p.categories.find((c) => c.key === k);
-  assert.equal(by('from:shop.com')?.count, 6); // the sender wins over Promotions and Mailing Lists
+  assert.equal(by('from:shop.com')?.count, 6); // mail Gmail has no signal for gets its sender's row
   assert.equal(by('receipts')?.count, 1); // receipts beat Mailing Lists
   assert.equal(by('lists')?.count, 1); // a promo with an unsubscribe header counts as a mailing list
   assert.equal(by('promotions')?.count, 1); // only the promo nothing more specific claimed
@@ -42,6 +42,17 @@ test('each email lands in one category, the most specific that fits', () => {
   assert.equal(p.unmatched, 1);
   assert.equal(p.categories.reduce((s, c) => s + c.count, 0) + p.unmatched, p.sampleSize); // nothing counted twice
   assert.deepEqual(by('from:shop.com')?.topSenders, ['Shop']);
+});
+
+test('a sender Claude did not place only gets its own row for mail Gmail has no signal for', () => {
+  const sample = [
+    ...Array.from({ length: 8 }, () => mail({ fromAddress: 'deals@promo.com', fromName: 'Promo', labelIds: ['CATEGORY_PROMOTIONS'] })),
+    ...Array.from({ length: 6 }, () => mail({ fromAddress: 'hello@plain.com', fromName: 'Plain' })),
+  ];
+  const p = propose(sample, NOW);
+  assert.equal(p.categories.find((c) => c.key === 'from:promo.com'), undefined); // its promos belong in Promotions
+  assert.equal(p.categories.find((c) => c.key === 'promotions')?.count, 8);
+  assert.equal(p.categories.find((c) => c.key === 'from:plain.com')?.count, 6); // the rare sender row
 });
 
 test('an empty sample proposes nothing', () => {

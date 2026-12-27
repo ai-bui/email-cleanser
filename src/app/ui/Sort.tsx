@@ -68,7 +68,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [movePick, setMovePick] = useState<{ name: string; domain: string; key: string } | null>(null); // choosing the label a company moves to
   const [addTo, setAddTo] = useState<{ key: string; name: string } | null>(null); // typing a sender to add to this label
   const [typedSender, setTypedSender] = useState('');
-  const [leaveView, setLeaveView] = useState<string | null>(null); // the group whose companies are showing
+  const [allSenders, setAllSenders] = useState<string[]>([]); // suggestions showing every sender, not just the busiest few
   const [mergeAsk, setMergeAsk] = useState<{ src: Category; target: { key: string; name: string } } | null>(null);
   useKeepAwake(phase === 'scanning');
   const pause = useRef(false);
@@ -140,6 +140,63 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   // Merged suggestions have left the list, and their mail counts under the row they joined (`into` says what joined each).
   const { cats, into } = applyMerges(result?.categories ?? [], merges, nameOf, customs.map((d) => `custom:${d.id}`), leave, domainFor);
   const customQ = (d: CustomDef) => joinQ([buildQuery(d), ...(into.get(`custom:${d.id}`) ?? []).map((m) => m.q)]);
+
+  // The senders in a suggestion, busiest first: a group already lists its companies; any other row is worked out from its
+  // scanned emails. A single-sender row has only the one, so it lists none.
+  const sendersIn = (c: Category) => {
+    if (c.parts) return c.parts;
+    if (c.kind === 'sender') return [];
+    const by = new Map<string, { name: string; q: string; count: number }>();
+    for (const id of c.ids) {
+      const m = byId.get(id);
+      if (!m) continue;
+      const q = `from:${rootDomain(m.fromAddress)}`;
+      const cur = by.get(q) ?? { name: m.fromName, q, count: 0 };
+      cur.count++;
+      by.set(q, cur);
+    }
+    return [...by.values()].sort((a, b) => b.count - a.count);
+  };
+  const SHOWN = 5;
+  // What an opened suggestion says about its senders: the busiest few as plain rows (tap one for what to do with it),
+  // the ones you removed (tap to add back), and a way to add one.
+  const senderList = (c: Category) => {
+    const people = sendersIn(c);
+    const all = allSenders.includes(c.key);
+    const shown = all ? people : people.slice(0, SHOWN);
+    return (
+      <>
+        {people.length > 0 && (
+          <>
+            <h4 className={`eyebrow ${styles.panelHead}`}>Senders</h4>
+            <ul className={styles.people}>
+              {shown.map((p) => (
+                <li key={p.q}>
+                  <button onClick={() => (/^from:[a-z0-9.-]+$/.test(p.q) ? setCompany({ name: p.name, domain: p.q.slice(5), key: c.key }) : onSearch(p.q))}>
+                    <span>{p.name}</span><small>{p.count.toLocaleString()}</small><ChevronIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {(people.length > SHOWN || c.parts) && (
+          <div className={styles.peopleMore}>
+            {people.length > SHOWN ? <button className={styles.linkBtn} onClick={() => setAllSenders((l) => (all ? l.filter((k) => k !== c.key) : [...l, c.key]))}>{all ? 'Show Fewer' : `Show All ${people.length}`}</button> : <span />}
+            {c.parts && <button className={styles.linkBtn} onClick={() => { setTypedSender(''); setAddTo({ key: c.key, name: c.name }); }}>Add Sender</button>}
+          </div>
+        )}
+        {!!c.left?.length && (
+          <>
+            <h4 className={`eyebrow ${styles.panelHead}`}>Removed · Tap To Add Back</h4>
+            <div className={styles.parts}>
+              {c.left.map((p) => <button key={p.q} className="chip" aria-label={`Add back ${p.name}`} onClick={() => setLeft(c.key, p.q, false)}>{p.name}<CloseIcon /></button>)}
+            </div>
+          </>
+        )}
+      </>
+    );
+  };
 
   // Rewrites the picks a merge touched: a pick that joined another row goes, and the row it joined carries both searches.
   const refreshPicks = (next: Record<string, string>, touched: string[], nextLeave = leave, base = result?.categories ?? []) => {
@@ -619,42 +676,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                   {isOpen && (
                     <div className={styles.panel}>
                       {/* A group lists its companies, each a search of its own, so one can still be looked at (or labeled) alone. */}
-                      {c.parts ? (
-                        <>
-                        <h4 className={`eyebrow ${styles.panelHead}`}>Companies</h4>
-                        <div className={styles.parts}>
-                          {c.parts.map((p) => <button key={p.q} className="chip" onClick={() => (/^from:[a-z0-9.-]+$/.test(p.q) ? setCompany({ name: p.name, domain: p.q.slice(5), key: c.key }) : onSearch(p.q))}>{p.name}<small>{p.count.toLocaleString()}</small></button>)}
-                          <button className="chip" onClick={() => { setTypedSender(''); setAddTo({ key: c.key, name: c.name }); }}>Add Sender…</button>
-                          <button className="chip" onClick={() => setLeaveView(c.key)}>Leave Out…</button>
-                        </div>
-                        {!!c.left?.length && (
-                          <>
-                            <h4 className={`eyebrow ${styles.panelHead}`}>Left Out · Tap To Put Back</h4>
-                            <div className={styles.parts}>
-                              {c.left.map((p) => <button key={p.q} className="chip" aria-label={`Put back ${p.name}`} onClick={() => setLeft(c.key, p.q, false)}>{p.name}<small>{p.count.toLocaleString()}</small><CloseIcon /></button>)}
-                            </div>
-                          </>
-                        )}
-                        </>
-                      ) : (
-                        <>
-                          <h4 className={`eyebrow ${styles.panelHead}`}>Mostly From</h4>
-                          <p className="muted">{c.topSenders.join(' · ')}</p>
-                          {c.kind !== 'sender' && (
-                            <div className={styles.parts}>
-                              <button className="chip" onClick={() => setLeaveView(c.key)}>Leave Out…</button>
-                            </div>
-                          )}
-                          {!!c.left?.length && (
-                            <>
-                              <h4 className={`eyebrow ${styles.panelHead}`}>Left Out · Tap To Put Back</h4>
-                              <div className={styles.parts}>
-                                {c.left.map((p) => <button key={p.q} className="chip" aria-label={`Put back ${p.name}`} onClick={() => setLeft(c.key, p.q, false)}>{p.name}<CloseIcon /></button>)}
-                              </div>
-                            </>
-                          )}
-                        </>
-                      )}
+                      {senderList(c)}
                       {mergedChips(c.key)}
                       {draft?.key === c.key ? (
                         <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); rename(c, draft.value); }}>
@@ -664,8 +686,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                         </form>
                       ) : (
                         <div className={styles.actions}>
-                          <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Show {c.count.toLocaleString()} {c.count === 1 ? 'Email' : 'Emails'}</button>
-                          <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search All</button>
+                          <button className="btn btnSoft btnSmall" onClick={() => setOpen({ kind: 'cat', key: c.key })}>Scanned Emails</button>
+                          <button className="btn btnSoft btnSmall" onClick={() => onSearch(c.q)}>Search Gmail</button>
                           <button className="btn btnSoft btnSmall" onClick={() => setDraft({ key: c.key, value: nameOf(c) })}><PencilIcon /> Rename</button>
                           <button className="btn btnSoft btnSmall" onClick={() => setFold(c)}>Merge Into…</button>
                         </div>
@@ -734,7 +756,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <div className={styles.companyActions}>
             <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); onSearch(`from:${c.domain}`); }}>Show Its Mail</button>
             <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick(c); }}>Move To…</button>
-            <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, `from:${c.domain}`, true); }}>Leave Out</button>
+            <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, `from:${c.domain}`, true); }}>Remove From Label</button>
           </div>
           {!!loadMoves()[company.domain] && <p className={`muted ${styles.foldNote}`}>You moved this one to {loadMoves()[company.domain]}. <button className={styles.linkBtn} onClick={() => { unmoveDomain(company.domain); setCompany(null); }}>Put It Back</button></p>}
         </Sheet>
@@ -765,27 +787,6 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <p className={`muted ${styles.foldNote}`}>All its mail goes under {addTo.name}. An address or a website both work.</p>
         </Sheet>
       )}
-      {leaveView && (() => {
-        const c = cats.find((x) => x.key === leaveView);
-        // A group lists its companies; any other row lists the senders of its scanned emails.
-        const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-        const choices = [...(c?.parts ?? [])].sort(byName).concat(c?.parts ? [] : (() => {
-          const t = new Map<string, { name: string; q: string; count: number }>();
-          for (const id of c?.ids ?? []) { const m = byId.get(id); if (!m) continue; const q = `from:${rootDomain(m.fromAddress)}`; const cur = t.get(q) ?? { name: m.fromName, q, count: 0 }; cur.count++; t.set(q, cur); }
-          return [...t.values()].sort(byName);
-        })());
-        return (
-          <Sheet title={`Leave Out Of ${c ? nameOf(c) : 'Label'}`} onClose={() => setLeaveView(null)}>
-            <p className={`muted ${styles.foldNote}`}>Tap a company to keep it out of this label. You can put it back anytime.</p>
-            <ul className={styles.foldList}>
-              {choices.map((p) => (
-                <li key={p.q}><button onClick={() => { setLeft(leaveView, p.q, true); if (choices.length <= 1) setLeaveView(null); }}><span>{p.name}<small className="muted"> · {p.count.toLocaleString()}</small></span></button></li>
-              ))}
-            </ul>
-            {!choices.length && <p className="muted">Nothing left to take out.</p>}
-          </Sheet>
-        );
-      })()}
       {pullIn && (
         <Sheet title={`Merge Into ${pullIn.name}`} onClose={() => setPullIn(null)}>
           <p className={`muted ${styles.foldNote}`}>Pick a suggestion to fold under <b>{pullIn.name}</b>. You&rsquo;ll be asked to confirm.</p>
