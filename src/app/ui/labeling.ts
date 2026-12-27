@@ -4,7 +4,6 @@ import type { OurFilter } from '@/lib/gmail';
 import { countOf, dropRun, pushRun, type Run, type UndoEntry } from './rules';
 
 export const PARENT = 'Cleanser';
-export const TO_DELETE = `${PARENT}/To Delete`;
 const CHUNK = 1000;
 
 export class SignedOut extends Error {}
@@ -118,7 +117,7 @@ export async function moveTo(what: string, labelName: string, ids: string[], old
   return run;
 }
 
-/** Which of our labels each of these emails has, To Delete included, found label by label, for `moveTo`. */
+/** Which of our labels each of these emails has, found label by label, for `moveTo`. */
 export async function oursOn(ids: string[]): Promise<UndoEntry[]> {
   const want = new Set(ids);
   const out: UndoEntry[] = [];
@@ -139,7 +138,6 @@ export async function unlabel(what: string, old: UndoEntry[]): Promise<Run | nul
   return run;
 }
 
-export const markToDelete = (ids: string[], old: UndoEntry[] = []) => moveTo('Marked To Delete', TO_DELETE, ids, old);
 
 const emails = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'email' : 'emails'}`;
 

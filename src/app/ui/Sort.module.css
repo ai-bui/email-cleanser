@@ -61,36 +61,6 @@
 .from { font-weight: 500; }
 .subject { font-size: 13.5px; color: var(--muted); }
 
-/* The To Delete options sit under their checkbox, set in a little so they read as part of it. */
-.junk { display: grid; gap: 10px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
-.junk .eyebrow { margin: 0; }
-/* The To Delete suggestion is tinted berry so it stands out from the topic labels. */
-.list li.junkRow { background: color-mix(in srgb, var(--berry-soft) 55%, var(--card)); }
-.list li.junkRow.on { background: var(--berry-soft); }
-.junkWords { display: grid; gap: 8px; margin: 0 0 12px; }
-.junkWords > p { margin: 0; color: var(--berry); font-size: 13.5px; line-height: 1.45; }
-/* What To Delete targets: the rule in words, then the exact Gmail search it runs. */
-.deleteSearch { display: grid; gap: 6px; justify-items: start; }
-.deleteSearch .lede { margin: 0; }
-.deleteSearch :global(.eyebrow) { margin: 4px 0 0; }
-.query { justify-self: stretch; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--paper); font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-/* To Delete folded to one line: what it targets on the left, Change on the right to open its choices. */
-.junkToggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 2px 0; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: 14px; }
-.junkChange { flex: none; display: flex; align-items: center; gap: 2px; color: var(--needle); font-size: 13px; font-weight: 600; }
-.junkChange .chev { padding: 0; color: inherit; }
-/* To Delete's rows: what each kind is and how many, with a switch to leave it out. */
-.junkRows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
-.junkRows li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-right: 10px; transition: opacity 0.15s; }
-.junkRows li:last-child { border-bottom: 0; }
-.rowOff .rowMain { opacity: 0.5; }
-.rowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; }
-.rowMain:active { background: var(--mist); }
-.rowMain b { font-weight: 600; font-size: 14.5px; }
-.rowMain small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.switch { flex: none; width: 44px; height: 26px; padding: 3px; border: 0; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
-.switch span { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); transition: transform 0.15s; }
-.switch[aria-checked='true'] { background: var(--berry); }
-.switch[aria-checked='true'] span { transform: translateX(18px); }
 .keep:disabled { opacity: 0.4; }
 /* The list of labels a suggestion can be folded into. */
 .foldNote { margin: 0 0 8px; }
@@ -107,3 +77,6 @@
 .foldList li.mergedRow { display: flex; align-items: center; gap: 12px; padding: 10px 4px; }
 .mergedRow span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 500; }
 .mergedRow small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+/* The company sheet: three plain actions, and a way back for a company you moved. */
+.companyActions { display: grid; gap: 8px; }
+.linkBtn { background: none; border: 0; padding: 0; color: var(--needle); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { propose, rankOf } from '../src/lib/categorize.ts';
 import type { MessageSummary } from '../src/lib/gmail.ts';
-import { fromNumbers, groupOf, groupingPrompt, sendersOf } from '../src/lib/group.ts';
+import { fromAnswer, fromNumbers, groupOf, groupingPrompt, sendersOf } from '../src/lib/group.ts';
 
 const NOW = Date.UTC(2026, 11, 1);
 let n = 0;
@@ -25,9 +25,9 @@ test('only company senders are listed, busiest first, and personal addresses nev
 
 test('numbers from the answer become domains; made-up and repeated numbers are dropped', () => {
   const senders = [{ domain: 'a.com', name: 'A', count: 2 }, { domain: 'b.com', name: 'B', count: 1 }];
-  assert.deepEqual(fromNumbers(senders, [{ name: 'Shops', senders: [1, 1, 7, 0] }, { name: 'Other Shops', senders: [1, 2] }, { name: 'Empty', senders: [] }]), [
-    { name: 'Shops', domains: ['a.com'] },
-    { name: 'Other Shops', domains: ['b.com'] },
+  assert.deepEqual(fromNumbers(senders, [{ name: 'Promotions', senders: [1, 1, 7, 0] }, { name: 'newsletters', senders: [1, 2] }, { name: 'Travel', senders: [] }, { name: 'Made Up Label', senders: [2] }]), [
+    { name: 'Promotions', domains: ['a.com'] },
+    { name: 'Newsletters', domains: ['b.com'] },
   ]);
 });
 
@@ -69,11 +69,37 @@ test('subject patterns come only from companies, repeat at least twice, and blan
   assert.doesNotMatch(prompt, /4821|gmail/);
 });
 
-test('the answer keeps senders by domain, and a pattern from a sender to keep is never short-lived', async () => {
-  const { fromAnswer } = await import('../src/lib/group.ts');
-  const senders = [{ domain: 'chase.com', name: 'Chase', count: 9 }, { domain: 'app.com', name: 'App', count: 5 }];
-  const patterns = [{ text: 'your code is #', domain: 'app.com', count: 4 }, { text: 'your statement is ready', domain: 'chase.com', count: 3 }];
-  const out = fromAnswer(senders, patterns, { categories: [], keep: [1, 9], shortLived: [{ name: 'Codes', patterns: [1, 2, 1, 7] }, { name: 'Empty', patterns: [] }] });
-  assert.deepEqual(out.keep, ['chase.com']);
-  assert.deepEqual(out.kinds, [{ name: 'Codes', patterns: ['your code is #'] }]);
+test('a subject that belongs elsewhere is split off, and a split to its own label is no split', () => {
+  const senders = [{ domain: 'venmo.com', name: 'Venmo', count: 9 }, { domain: 'shop.com', name: 'Shop', count: 5 }];
+  const patterns = [{ text: 'you paid #', domain: 'venmo.com', count: 4 }, { text: 'sale ends soon', domain: 'venmo.com', count: 3 }, { text: 'your order shipped', domain: 'shop.com', count: 3 }];
+  const out = fromAnswer(senders, patterns, {
+    categories: [{ name: 'Money and Bills', senders: [1] }, { name: 'Promotions', senders: [2] }],
+    splits: [{ name: 'Money and Bills', patterns: [1] }, { name: 'Promotions', patterns: [2, 2, 9] }, { name: 'Shipping and Delivery', patterns: [3] }, { name: 'Nonsense', patterns: [3] }],
+  });
+  assert.deepEqual(out.splits, [{ name: 'Promotions', domain: 'venmo.com', text: 'sale ends soon' }, { name: 'Shipping and Delivery', domain: 'shop.com', text: 'your order shipped' }]);
+});
+
+test('a split moves one company\'s subject to another label, in the searches and in the sort', () => {
+  const groups = [{ name: 'Money and Bills', domains: ['venmo.com'] }, { name: 'Promotions', domains: ['shop.com'] }];
+  const map = groupOf(groups, [{ name: 'Promotions', domain: 'venmo.com', text: 'sale ends soon' }]);
+  assert.equal(map['venmo.com'].q, 'from:venmo.com -(from:venmo.com subject:("sale ends soon"))');
+  assert.equal(map['shop.com'].q, '(from:shop.com) OR (from:venmo.com subject:("sale ends soon"))');
+  const at = (subject: string) => ({ ...mail('hi@venmo.com', 'Venmo'), subject });
+  const sample = [...Array.from({ length: 6 }, () => at('You paid Ann')), ...Array.from({ length: 6 }, () => at('Sale ends soon!')), ...many(6, 'x@shop.com', 'Shop')];
+  const { categories } = propose(sample, NOW, map);
+  assert.equal(categories.find((c) => c.name === 'Money and Bills')?.count, 6);
+  assert.equal(categories.find((c) => c.name === 'Promotions')?.count, 12);
+});
+
+test('a sender moved by hand leaves its label for the one chosen, which is made if it is missing', async () => {
+  const { applyMoves, domainFrom } = await import('../src/lib/group.ts');
+  const groups = [{ name: 'Promotions', domains: ['venmo.com', 'shop.com'] }, { name: 'Travel', domains: ['delta.com'] }];
+  assert.deepEqual(applyMoves(groups, { 'venmo.com': 'money and bills', 'delta.com': 'Promotions' }), [
+    { name: 'Promotions', domains: ['shop.com', 'delta.com'] },
+    { name: 'Money and Bills', domains: ['venmo.com'] },
+  ]);
+  assert.deepEqual(applyMoves(groups, {}), groups);
+  assert.equal(domainFrom('ann@news.gap.com'), 'gap.com');
+  assert.equal(domainFrom('https://www.gap.com/sale?x=1'), 'gap.com');
+  assert.equal(domainFrom('Gap'), null);
 });

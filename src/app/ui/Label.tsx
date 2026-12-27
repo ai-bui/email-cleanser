@@ -10,7 +10,7 @@ import { FoldButton } from './FoldButton';
 import { Sheet } from './Sheet';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
-import { MAX_EMAILS, PARENT, SignedOut, TO_DELETE, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
+import { MAX_EMAILS, PARENT, SignedOut, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
 import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
@@ -227,12 +227,12 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
     setPlan(null);
     try {
       // Each email keeps one label from this app, the newest. So mail an earlier run labeled moves to the new label, and
-      // undoing this run puts its old one back. To Delete is a choice you made by hand, so that mail is left alone.
+      // undoing this run puts its old one back.
       // With the box checked, mail with any of our labels is left out instead, and nothing moves.
       const ours = (await countedLabels()).filter((l) => isOurs(l.name));
-      const base = without(ours.filter((l) => onlyNew || l.name === TO_DELETE).map((l) => l.name));
+      const base = without(ours.filter(() => onlyNew).map((l) => l.name));
       const had = new Map<string, { id: string; name: string }[]>();
-      for (const l of onlyNew ? [] : ours.filter((l) => l.name !== TO_DELETE && l.count > 0)) {
+      for (const l of onlyNew ? [] : ours.filter((l) => l.count > 0)) {
         setStatus(`Checking ${shortName(l.name)}`);
         for (const id of await gather(`label:"${l.name}"`)) had.set(id, [...(had.get(id) ?? []), { id: l.id, name: l.name }]);
       }
@@ -326,8 +326,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
       if (j.filters) {
         setStatus('Making filters');
         for (const t of j.todo) {
-          // To Delete waits for mail to get old, which brand-new mail never is, so it gets no filter.
-          if (!t.q || t.labelName === TO_DELETE) continue;
+          if (!t.q) continue;
           try {
             made.push(await makeFilter(map[t.labelName], t.q));
           } catch (e) {

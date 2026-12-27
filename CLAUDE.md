@@ -1,7 +1,7 @@
 # email-cleanser
 
-A phone-first Next.js 15 app that sorts a Gmail inbox with labels. **It must never delete or trash mail.** Mail you
-don't want gets a "To Delete" label and you delete it yourself in Gmail.
+A phone-first Next.js 15 app that sorts a Gmail inbox with labels. **It must never delete or trash mail.** It only adds
+and removes labels; deleting anything is up to you, in Gmail.
 
 ## Commands
 - `npm run dev`, `npm run build`, `npm test`, `npm run typecheck`, `npm run lint` (run the last three before saying done).
@@ -18,9 +18,9 @@ don't want gets a "To Delete" label and you delete it yourself in Gmail.
 
 ## Plan
 1. Sign-in, safe wrapper, inbox list with filters (done).
-   Phase 2 scan and categories, one category per email (done). Phase 3 labeling is built: Label tab, undo, To Delete. "Review" is a search (every email with no Cleanser label), never a label.
-2. Categories screen and "Scan Sample" proposing categories from sender, Gmail categories, and unsubscribe headers. After a scan, Claude (Haiku, `src/app/api/scan/group`) groups company senders into broad labels from their domain and display name, and reads repeated subject patterns of company mail (numbers blanked, `patternsOf` in `src/lib/group.ts`) to find short-lived kinds and senders to keep for To Delete; never bodies or anything from personal addresses. To Delete is made of rows (promotions plus each short-lived kind) that can be switched off. Without Claude, suggestions stay one per sender and To Delete is promotions only.
-3. Rules, "Label Now" with preview and Undo, "To Review" and "To Delete" labels, all nested under one parent label.
+   Phase 2 scan and categories, one category per email (done). Phase 3 labeling is built: Label tab, undo. "Review" is a search (every email with no Cleanser label), never a label.
+2. Categories screen and "Scan Sample" proposing categories from sender, Gmail categories, and unsubscribe headers. After a scan, Claude (Haiku, `src/app/api/scan/group`) sorts company senders into a fixed list of kinds of mail (`KINDS` in `src/lib/group.ts`: Receipts and Orders, Money and Bills, Promotions, and so on) from their domain and display name, and reads repeated subject patterns of company mail (numbers blanked, `patternsOf`) to split one company's mail across labels (Venmo receipts versus Venmo ads); never bodies or anything from personal addresses. The scan has no To Delete suggestion any more. Without Claude, suggestions stay one per sender.
+3. Rules, "Label Now" with preview and Undo, a "To Review" label, all nested under one parent label.
 4. Later: Gmail filters for new mail.
 Scopes are `gmail.modify` (never the full-access scope) and the optional `gmail.settings.basic`, for filters that label new mail. Writes are only batchModify of `Label_` ids (ours, or yours when you tap Remove on the Apply tab) making labels under `Cleanser/`, and deleting labels under `Cleanser/` (never yours); the wrapper refuses system labels such as TRASH, SPAM, and INBOX. A filter may only match a search and add one of our labels (no forwarding, archiving, or trash), and only filters the app made are ever removed.
 Just the owner and one friend use it (Google "Testing" mode, so sign-in expires weekly). Friend has about 9k emails.

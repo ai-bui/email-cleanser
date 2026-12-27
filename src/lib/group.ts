@@ -1,21 +1,40 @@
-// Turns many "From …" senders into a few broad labels (Menards, Home Depot, and Ace become Home Improvement), and finds
-// mail for To Delete: kinds of short-lived mail, and senders whose mail matters even unread. Claude does that on the
-// server. It gets each company sender's domain, display name, and email count, and the subject patterns of company mail
-// with numbers blanked out ("your code is #"); never email text, and nothing from personal addresses. Everything here is
-// plain logic, so the tests can check it without calling Claude.
+// Sorts company mail into kinds of mail (Receipts and Orders, Money and Bills, Promotions, and so on), the way a person
+// would: by what the mail is, not only who sent it. Claude does that on the server. It gets each company sender's domain,
+// display name, and email count, and the subject patterns of company mail with numbers blanked out ("your code is #");
+// never email text, and nothing from personal addresses. Everything here is plain logic, so the tests can check it
+// without calling Claude.
 import type { MessageSummary } from './gmail.ts';
-import { isPersonal, rootDomain, subjectTemplate, type ShortKind } from './categorize.ts';
+import { isPersonal, patternQ, rootDomain, subjectTemplate } from './categorize.ts';
 
 /** One company that sent mail in the scan. */
 export type Sender = { domain: string; name: string; count: number };
 /** A subject that repeats in company mail, with its numbers blanked out ("your code is #"), and its busiest sender. */
 export type Pattern = { text: string; domain: string; count: number };
-/** Everything Claude's answer gives the scan: label groups, senders to keep out of To Delete, and short-lived kinds. */
-export type Sorted = { groups: Grouping; keep: string[]; kinds: ShortKind[] };
+/** A kind of mail from one company that belongs under a different label than the rest of its mail: Venmo's ads, say, among its receipts. */
+export type Split = { name: string; domain: string; text: string };
+/** Everything Claude's answer gives the scan: the labels with the companies in them, and mail that goes elsewhere. */
+export type Sorted = { groups: Grouping; splits: Split[] };
 /** What comes back from grouping: a label name and the domains it covers. */
 export type Grouping = { name: string; domains: string[] }[];
-/** A domain's place in a group, as `propose` uses it. */
-export type GroupOf = Record<string, { key: string; name: string; q: string }>;
+/** Where a domain's mail goes: its label, and any of its subjects that go to another label instead. */
+export type GroupOf = Record<string, { key: string; name: string; q: string; splits?: { text: string; key: string; name: string; q: string }[] }>;
+
+/** The kinds of mail a company is sorted into, each with what belongs in it, as Claude is told. */
+export const KINDS: [name: string, about: string][] = [
+  ['Receipts and Orders', 'order confirmations, receipts, and invoices'],
+  ['Shipping and Delivery', 'tracking, shipped, and out-for-delivery updates'],
+  ['Money and Bills', 'banks, credit cards, payment apps, statements, bills, loans, investing, and taxes'],
+  ['Accounts and Security', 'verification codes, password resets, sign-in alerts, and account notices'],
+  ['Travel', 'flights, hotels, rentals, rides, and reservations'],
+  ['Tickets and Events', 'tickets, event invites, and RSVPs'],
+  ['Health', 'doctors, insurance, pharmacies, and appointments'],
+  ['School and Work', 'school, an employer, job boards, and work tools'],
+  ['Social', 'social networks and community sites'],
+  ['Newsletters', 'newsletters, news, digests, and blogs'],
+  ['Promotions', 'sales, coupons, and marketing from stores and brands'],
+  ['Notifications', 'app and service updates and reminders that fit nowhere above'],
+];
+const kindNamed = (raw: string) => KINDS.find(([k]) => k.toLowerCase() === raw.replace(/\s+/g, ' ').trim().toLowerCase())?.[0];
 
 export const MAX_SENDERS = 1500; // the busiest senders of even the biggest scan, so one call stays cheap
 export const MAX_PATTERNS = 300;
@@ -62,20 +81,18 @@ export function patternsOf(sample: MessageSummary[], cap = MAX_PATTERNS): Patter
 export function groupingPrompt(senders: Sender[], patterns: Pattern[] = []): string {
   const list = senders.map((s, i) => `${i + 1}. ${s.domain} (${s.name}), ${s.count} emails`).join('\n');
   const subjects = patterns.map((p, i) => `${i + 1}. "${p.text}" from ${p.domain}, ${p.count} emails`).join('\n');
-  return `These companies sent email to one person, who wants to sort it into Gmail labels and clean out what they don't need.
+  const kinds = KINDS.map(([k, about]) => `- ${k}: ${about}`).join('\n');
+  return `These companies sent email to one person, who wants it sorted into Gmail labels by what each email is: ones they'll want to find later (receipts, bills, account mail) apart from ads they'll skip.
 
-categories: group the senders into categories that would make good Gmail labels.
-- Make 5 to 15 categories, based on what each company is or does.
-- Name each in 1 to 3 plain words, Title Case, like Home Improvement, Banking, Food Delivery, or Travel.
-- Put each sender in at most one category. Leave out any sender you can't place with confidence rather than guessing.
-- Don't make a catch-all category such as Other or Misc.
+categories: put each sender in the one label that fits most of its mail. The labels, and only these:
+${kinds}
+- A store or brand that mostly sends sales and marketing goes in Promotions, even if it also sends receipts. Receipts are handled below.
+- A bank, card, or payment app goes in Money and Bills, even though it also sends alerts.
+- Leave out any sender you can't place with confidence rather than guessing. Use each label's exact name.
 
-keep: the senders whose mail can matter even if it's never opened, such as banks, credit cards, insurance, healthcare, government, taxes, utilities, schools, and employers. Leave out stores, brands, newsletters, and social networks.
-
-shortLived: from the subject patterns (# stands for a number), the kinds of mail that are useless a few weeks after they arrive, such as verification codes, sign-in alerts, shipping and delivery updates, social and app notifications, reminders, and limited-time sales.
-- Make 0 to 8 kinds, each named in 1 to 3 plain words, Title Case, like Verification Codes or Shipping Updates.
-- Never include receipts, statements, bills, tax forms, contracts, or anything about money owed or paid.
-- Leave out any pattern you're unsure about, and any that comes from a sender in keep.
+splits: from the subject patterns (# stands for a number), the ones that belong in a different label than their sender's. Examples: a store's "your order has shipped" goes in Shipping and Delivery, its "your receipt" in Receipts and Orders, a payment app's "sale ends" in Promotions, and a bank's "new sign in" in Accounts and Security.
+- Group them by the label they belong in, using the label names above.
+- Leave out any pattern that fits its sender's own label, and any you're unsure about.
 
 Refer to senders and patterns by their numbers.
 
@@ -83,54 +100,61 @@ Senders:
 ${list}${patterns.length ? `\n\nSubject patterns:\n${subjects}` : ''}`;
 }
 
-/** Turns Claude's numbered answer into domains, dropping numbers it made up and senders it put in two places. */
+/** Turns Claude's numbered answer into domains, dropping numbers it made up, senders it put in two places, and labels outside the list. */
 export function fromNumbers(senders: Sender[], answer: { name: string; senders: number[] }[]): Grouping {
   const used = new Set<number>();
   const out: Grouping = [];
   for (const g of answer) {
+    const name = kindNamed(g.name);
+    if (!name) continue;
     const domains: string[] = [];
     for (const n of g.senders) {
       if (!Number.isInteger(n) || n < 1 || n > senders.length || used.has(n)) continue;
       used.add(n);
       domains.push(senders[n - 1].domain);
     }
-    if (domains.length) out.push({ name: g.name, domains });
+    if (domains.length) out.push({ name, domains });
   }
   return out;
 }
 
 /**
- * Turns Claude's whole numbered answer into what the scan uses: the groups, the domains of senders to keep, and the
- * short-lived kinds as subject patterns. Numbers it made up are dropped, and a pattern goes in one kind at most.
+ * Turns Claude's whole numbered answer into what the scan uses: the groups, and the splits (a subject from one company
+ * that goes in another label). Numbers it made up are dropped, a pattern goes in one label at most, and a split to the
+ * label its sender is already in is no split at all.
  */
-export function fromAnswer(senders: Sender[], patterns: Pattern[], answer: { categories: { name: string; senders: number[] }[]; keep: number[]; shortLived: { name: string; patterns: number[] }[] }): Sorted {
-  const valid = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
-  const keep = [...new Set(answer.keep.filter((n) => valid(n, senders.length)).map((n) => senders[n - 1].domain))];
-  const kept = new Set(keep);
+export function fromAnswer(senders: Sender[], patterns: Pattern[], answer: { categories: { name: string; senders: number[] }[]; splits: { name: string; patterns: number[] }[] }): Sorted {
+  const groups = fromNumbers(senders, answer.categories);
+  const home = new Map(groups.flatMap((g) => g.domains.map((d) => [d, g.name] as const)));
   const used = new Set<number>();
-  const kinds: ShortKind[] = [];
-  for (const k of answer.shortLived) {
-    const name = cleanName(k.name);
-    const list: string[] = [];
+  const splits: Split[] = [];
+  for (const k of answer.splits) {
+    const name = kindNamed(k.name);
+    if (!name) continue;
     for (const n of k.patterns) {
-      // A pattern from a sender to keep stays out, even if Claude listed it in both.
-      if (!valid(n, patterns.length) || used.has(n) || kept.has(patterns[n - 1].domain)) continue;
+      if (!Number.isInteger(n) || n < 1 || n > patterns.length || used.has(n)) continue;
       used.add(n);
-      list.push(patterns[n - 1].text);
+      const p = patterns[n - 1];
+      if (home.get(p.domain) !== name) splits.push({ name, domain: p.domain, text: p.text });
     }
-    if (name && list.length) kinds.push({ name, patterns: list });
   }
-  return { groups: fromNumbers(senders, answer.categories), keep, kinds };
+  return { groups, splits };
 }
 
 const cleanName = (raw: string) => raw.replace(/[/\\]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 40);
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+const MAX_SPLITS = 12; // per company and per label, so a Gmail search stays a sensible length
+const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
- * Which group each domain belongs to, with the label's Gmail search. A label lists at most 60 domains, so a domain past
- * that stays on its own, and what a scan suggests always matches what applying the label would find.
+ * Which label each domain's mail goes to, with that label's Gmail search. A label lists at most 60 domains, so a domain
+ * past that stays on its own, and what a scan suggests always matches what applying the label would find.
+ *
+ * A split sends one subject from a company to another label: that label's search gains `(from:company subject:…)`, and
+ * the company's own label's search skips it, so the scan and the whole-mailbox search agree.
  */
-export function groupOf(groups: Grouping): GroupOf {
+export function groupOf(groups: Grouping, splits: Split[] = []): GroupOf {
   const out: GroupOf = {};
   const byKey = new Map<string, { name: string; domains: string[] }>();
   const taken = new Set<string>(); // a domain belongs to the first group that lists it
@@ -147,10 +171,60 @@ export function groupOf(groups: Grouping): GroupOf {
     }
     byKey.set(key, cur);
   }
+  // A split into a label no company is in still makes that label.
+  const into = new Map<string, { name: string; domain: string; text: string }[]>();
+  const away = new Map<string, string[]>(); // a company's subjects that go elsewhere
+  for (const s of splits) {
+    const name = cleanName(s.name);
+    const key = `group:${slug(name)}`;
+    if (!name || key === 'group:' || (into.get(key)?.length ?? 0) >= MAX_SPLITS || (away.get(s.domain)?.length ?? 0) >= MAX_SPLITS) continue;
+    if (!byKey.has(key)) byKey.set(key, { name, domains: [] });
+    into.set(key, [...(into.get(key) ?? []), { name, domain: s.domain, text: s.text }]);
+    away.set(s.domain, [...(away.get(s.domain) ?? []), s.text]);
+  }
+  const splitQ = (domain: string, texts: string[]) => `from:${domain} ${texts.length === 1 ? patternQ(texts[0]) : `(${texts.map(patternQ).join(' OR ')})`}`;
+  const targets = new Map<string, { key: string; name: string; q: string }>();
   for (const [key, g] of byKey) {
-    if (!g.domains.length) continue;
-    const q = g.domains.length === 1 ? `from:${g.domains[0]}` : `from:(${g.domains.join(' OR ')})`;
+    const own = g.domains.length === 1 ? `from:${g.domains[0]}` : `from:(${g.domains.join(' OR ')})`;
+    const skip = g.domains.filter((d) => away.has(d)).map((d) => `-(${splitQ(d, away.get(d)!)})`);
+    const terms: string[] = [];
+    if (g.domains.length) terms.push(skip.length ? `${own} ${skip.join(' ')}` : own);
+    for (const s of into.get(key) ?? []) terms.push(splitQ(s.domain, [s.text]));
+    const q = terms.length === 1 ? terms[0] : terms.map((t) => `(${t})`).join(' OR ');
+    targets.set(key, { key, name: g.name, q });
     for (const d of g.domains) out[d] = { key, name: g.name, q };
   }
+  // Each company's own subjects that go to another label are told apart when mail is sorted.
+  for (const s of splits) {
+    const key = `group:${slug(cleanName(s.name))}`;
+    const t = targets.get(key);
+    if (!t || !(into.get(key) ?? []).some((x) => x.domain === s.domain && x.text === s.text)) continue;
+    const texts = away.get(s.domain)!;
+    const cur = out[s.domain] ?? { key: `from:${s.domain}`, name: `From ${titleCase(s.domain.split('.')[0])}`, q: `from:${s.domain} -(${texts.length === 1 ? patternQ(texts[0]) : `(${texts.map(patternQ).join(' OR ')})`})` };
+    out[s.domain] = { ...cur, splits: [...(cur.splits ?? []), { text: s.text, key: t.key, name: t.name, q: t.q }] };
+  }
   return out;
+}
+
+/**
+ * Applies the senders you moved by hand (a domain to the name of a label). The domain leaves the label Claude put it in
+ * and joins the one you chose, which is made if it isn't there yet. A move holds across scans, since it names a domain.
+ */
+export function applyMoves(groups: Grouping, moves: Record<string, string>): Grouping {
+  const moved = new Set(Object.keys(moves));
+  const out: Grouping = groups.map((g) => ({ name: g.name, domains: g.domains.filter((d) => !moved.has(d)) }));
+  for (const [domain, raw] of Object.entries(moves)) {
+    const name = kindNamed(raw) ?? cleanName(raw);
+    if (!name) continue;
+    let g = out.find((x) => x.name === name);
+    if (!g) out.push((g = { name, domains: [] }));
+    g.domains.push(domain);
+  }
+  return out.filter((g) => g.domains.length);
+}
+
+/** A website or address typed by hand as the company's domain: "ann@news.gap.com" and "https://www.gap.com/sale" both give gap.com. Null if it isn't one. */
+export function domainFrom(typed: string): string | null {
+  const d = typed.trim().toLowerCase().replace(/^.*@/, '').replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/^www\./, '');
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? rootDomain(`x@${d}`) : null;
 }

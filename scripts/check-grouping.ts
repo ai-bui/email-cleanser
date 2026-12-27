@@ -1,5 +1,5 @@
 // Tries the Claude key on this machine: sends a made-up list of company senders and subject patterns through the same
-// call the app makes after a scan, then prints the groups, the senders to keep, and the short-lived kinds. Costs a fraction of a cent. Reads ANTHROPIC_API_KEY from .env.local.
+// call the app makes after a scan, then prints the labels and the subjects that go to a different label than their sender's. Costs a fraction of a cent. Reads ANTHROPIC_API_KEY from .env.local.
 import { groupSenders, MODEL } from '../src/server/groupSenders.ts';
 import type { Pattern, Sender } from '../src/lib/group.ts';
 
@@ -31,15 +31,14 @@ const patterns: Pattern[] = [
 
 const began = Date.now();
 try {
-  const { groups, keep, kinds } = await groupSenders(senders, patterns);
+  const { groups, splits } = await groupSenders(senders, patterns);
   console.log(`Worked. ${MODEL} answered in ${((Date.now() - began) / 1000).toFixed(1)}s with ${groups.length} groups:\n`);
   for (const g of groups) console.log(`  ${g.name}: ${g.domains.join(', ')}`);
   const placed = new Set(groups.flatMap((g) => g.domains));
   const left = senders.filter((s) => !placed.has(s.domain)).map((s) => s.domain);
   if (left.length) console.log(`\n  Not grouped (they stay one label each): ${left.join(', ')}`);
-  console.log(`\nKept out of To Delete: ${keep.join(', ') || 'none'}`);
-  console.log('\nShort-lived:');
-  for (const k of kinds) console.log(`  ${k.name}: ${k.patterns.join(' | ')}`);
+  console.log('\nSubjects that go to another label:');
+  for (const s of splits) console.log(`  ${s.domain} "${s.text}" -> ${s.name}`);
 } catch (e) {
   console.error('Failed:', e instanceof Error ? e.message : e);
   process.exit(1);

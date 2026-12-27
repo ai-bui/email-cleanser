@@ -9,7 +9,7 @@ import { Info } from './Info';
 import { Label } from './Label';
 import { About, Help } from './Pages';
 import { Confirm } from './Confirm';
-import { OFFLINE, PARENT, SignedOut, TO_DELETE, errorOf, gather, isOurs, labelNameFor, moveTo, newestWords, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
+import { OFFLINE, PARENT, SignedOut, errorOf, gather, isOurs, labelNameFor, moveTo, newestWords, oursOn, unlabel, undoRun, undoWords, undoneWords, without } from './labeling';
 import { Masthead, useSkyBar } from './Masthead';
 import { setAccount } from './account';
 import { countOf, type Run, type UndoEntry } from './rules';
@@ -37,9 +37,6 @@ const QUICK: { name: string; q: string }[] = [
   { name: 'Attachments', q: 'has:attachment' },
 ];
 
-/** A label in Gmail on the web, opened in the signed-in account even when the browser holds several. */
-const gmailLabelUrl = (account: string, label: string) =>
-  `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#label/${encodeURIComponent(label).replace(/%20/g, '+')}`;
 
 // Stands in for the Review search in `q`, since the real search changes whenever a label is made.
 const REVIEW = '\u0000review';
@@ -48,7 +45,7 @@ const REVIEW = '\u0000review';
 // Each tab's button in the bar takes a tint from its sky.
 const TABS: { id: Tab; name: string; mood: MoodName; tint: string; tone: string; icon: React.ReactNode }[] = [
   { id: 'mail', name: 'Mail', mood: 'day', tint: '#d6e9f6', tone: '#1c5f9e', icon: <MailIcon /> },
-  // Burnt orange rather than red, so red stays the color of To Delete.
+  // Burnt orange rather than red, so red stays free for warnings.
   { id: 'sort', name: 'Labels', mood: 'sunset', tint: '#fde4cf', tone: '#a9521a', icon: <TagIcon /> },
   { id: 'label', name: 'Apply', mood: 'night', tint: '#d3eedf', tone: '#1d5a48', icon: <CheckIcon size={24} /> },
 ];
@@ -89,7 +86,6 @@ export function App() {
   const [page, setPage] = useState<'help' | 'about' | null>(null); // a help page opened from the account drawer
   const bodies = useRef(new Map<string, Promise<Detail | null>>()); // emails already asked for, so a second tap is instant
   const run = useRef(0); // lets a newer search win over an older one that finishes late
-  const madeId = useRef(''); // To Delete's id once a mark has made it, before the label list has been fetched again
   const [expired, setExpired] = useState(false); // signed out by Google rather than by Sign Out, so the sign-in screen says why
   const [newName, setNewName] = useState<string | null>(null); // the name being typed for a new label in the label list
 
@@ -149,7 +145,7 @@ export function App() {
   }, [me, tab, rev]);
 
   // Review is not a label: it's every email with none of our labels, so it shrinks as mail gets sorted. Its search is
-  // built from whichever labels exist now, so a label made while it's open (To Delete, say) is left out straight away.
+  // built from whichever labels exist now, so a label made while it's open (a new one, say) is left out straight away.
   const reviewQ = useMemo(() => without(labels.filter((l) => l.type === 'user' && l.name.startsWith(`${PARENT}/`)).map((l) => l.name)), [labels]);
   const query = q === REVIEW ? reviewQ : q;
 
@@ -199,10 +195,10 @@ export function App() {
     setOpen((cur) => (cur?.id !== m.id ? cur : d ?? { ...m, body: 'Could not load this email.' }));
   };
 
-  // Labeling is the only thing this app writes, and it can always be undone from the toast or the Apply tab. To Delete
-  // is just one of the labels here: picking it, or any other, replaces the label an email had from this app.
+  // Labeling is the only thing this app writes, and it can always be undone from the toast or the Apply tab. Picking a
+  // label replaces the label an email had from this app.
   const nameOfLabel = (labelName: string) => labelName.replace(`${PARENT}/`, '');
-  const whatOf = (labelName: string) => (labelName === TO_DELETE ? 'Marked To Delete' : `Labeled ${nameOfLabel(labelName)}`);
+  const whatOf = (labelName: string) => `Labeled ${nameOfLabel(labelName)}`;
 
   // The labels of ours an email has, so a new one can take their place and undo can put them back.
   const oldOf = (m: Detail): UndoEntry[] => labels.filter((l) => isOurs(l.name) && m.labelIds.includes(l.id)).map((l) => ({ labelId: l.id, name: l.name, ids: [m.id] }));
@@ -214,7 +210,6 @@ export function App() {
     try {
       const run = await moveTo(whatOf(labelName), labelName, [m.id], oldOf(m));
       const added = run.entries[0].labelId;
-      if (labelName === TO_DELETE) madeId.current = added;
       const gone = new Set(run.entries[0].old?.map((o) => o.labelId));
       setOpen((cur) => (cur?.id === m.id ? { ...cur, labelIds: [...cur.labelIds.filter((x) => !gone.has(x)), added] } : cur));
       setRev((r) => r + 1);
@@ -234,7 +229,6 @@ export function App() {
       if (!ids.length) return setToast({ text: `Already labeled ${nameOfLabel(labelName)}` });
       setToast({ text: 'Labeling…', busy: true });
       const run = await moveTo(whatOf(labelName), labelName, ids, await oursOn(ids));
-      if (labelName === TO_DELETE) madeId.current = run.entries[0].labelId;
       setRev((r) => r + 1);
       setReload((r) => r + 1);
       setToast({ text: `${ids.length.toLocaleString()} labeled ${nameOfLabel(labelName)}${ids.more ? `. ${newestWords}` : ''}`, run });
@@ -306,7 +300,6 @@ export function App() {
       title: `Label All ${name}?`,
       body: `Puts ${name} on about ${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}, in place of any label they have from this app. Your own Gmail labels stay. Nothing is deleted, and you can undo it.`,
       action: 'Label All',
-      tone: labelName === TO_DELETE ? 'berry' : undefined,
       go: () => labelAll(target.query, labelName),
     });
   };
@@ -344,7 +337,7 @@ export function App() {
         <div className={styles.loginBody}>
           <Steps />
           <ul className={styles.promises}>
-            <li><ShieldIcon /><span><b>Never Deletes</b><small>Junk gets a To Delete label instead.</small></span></li>
+            <li><ShieldIcon /><span><b>Never Deletes</b><small>It only adds and removes labels.</small></span></li>
             <li><UndoIcon /><span><b>Undo Any Run</b><small>Your recent runs, one tap each.</small></span></li>
           </ul>
           {err && <p className="error">{err === 'scope' ? 'Tick the Gmail box, then try again.' : 'Sign-in did not finish. Try again.'}</p>}
@@ -356,12 +349,12 @@ export function App() {
   }
 
   const mine = labels.filter((l) => l.type === 'user');
-  // The piles this app made: biggest first, To Delete last. Undoing or removing a label leaves it in Gmail with no mail,
+  // The piles this app made: biggest first. Undoing or removing a label leaves it in Gmail with no mail,
   // so the empty ones are hidden, as on the Apply tab.
-  const weight = (l: Label) => (l.name === TO_DELETE ? Infinity : -(l.count ?? 0));
+  const weight = (l: Label) => -(l.count ?? 0);
   const sorted = mine.filter((l) => l.name.startsWith(`${PARENT}/`) && (l.count ?? 0) > 0).sort((a, b) => weight(a) - weight(b) || a.name.localeCompare(b.name));
-  // The label list: To Delete first (it's always offered, and made on first use), then the rest of ours by name.
-  const pickable = [{ id: labels.find((l) => l.name === TO_DELETE)?.id ?? madeId.current, name: TO_DELETE }, ...mine.filter((l) => isOurs(l.name) && l.name !== TO_DELETE).sort((a, b) => a.name.localeCompare(b.name))];
+  // The label list: this app's labels by name.
+  const pickable = mine.filter((l) => isOurs(l.name)).sort((a, b) => a.name.localeCompare(b.name));
   const userLabels = mine.filter((l) => l.name !== 'Cleanser' && !l.name.startsWith('Cleanser/')).sort((a, b) => a.name.localeCompare(b.name));
   const pick = (id: string) => { setQ(''); setTyped(''); setLabelId(id); };
   // A filter or the Review pile leaves the box empty, since their searches are long; a search sent from Labels shows its words.
@@ -382,9 +375,7 @@ export function App() {
   };
   // Label All works on any search or label shown, but not on all mail at once.
   const allQuery = labelId ? (viewLabel ? `label:"${viewLabel.name}"` : '') : query;
-  const toDeleteId = labels.find((l) => l.name === TO_DELETE)?.id ?? madeId.current;
-  // The open email's label from this app. To Delete made a moment ago may not be in the fetched list yet.
-  const openLabel = !open ? undefined : labels.find((l) => isOurs(l.name) && open.labelIds.includes(l.id)) ?? (toDeleteId && open.labelIds.includes(toDeleteId) ? { name: TO_DELETE } : undefined);
+  const openLabel = !open ? undefined : labels.find((l) => isOurs(l.name) && open.labelIds.includes(l.id));
   const closeMail = () => {
     setOpen(null);
     if (fromList) setDismiss((d) => d + 1);
@@ -463,8 +454,6 @@ export function App() {
             <span>{busy && !msgs.length ? 'Loading…' : `${estimate.toLocaleString()} ${estimate === 1 ? 'email' : 'emails'}`}</span>
           </span>
           {allQuery && estimate > 0 && !busy && <button className="btn btnSoft btnSmall" onClick={() => setPicking({ kind: 'all', query: allQuery })}><TagIcon /> Label All</button>}
-          {/* Deleting is the one step this app leaves to you, so To Delete links straight to the same label in Gmail. */}
-          {viewLabel?.name === TO_DELETE && <a className="btn btnBerry btnSmall" href={gmailLabelUrl(me, TO_DELETE)} target="_blank" rel="noopener noreferrer">Open in Gmail</a>}
         </div>
 
         {!busy && !error && msgs.length === 0 && <p className={styles.none}>No emails here.</p>}
@@ -517,7 +506,7 @@ export function App() {
         </Sheet>
       )}
 
-      {/* One list of this app's labels, To Delete first, for one email or every email the list shows. Picking one
+      {/* One list of this app's labels, for one email or every email the list shows. Picking one
           replaces the label each email had from this app, so each keeps one. */}
       {picking && (picking.kind === 'all' || open) && (
         <Sheet title={picking.kind === 'one' ? 'Label This Email' : `Label All ${estimate.toLocaleString()} ${estimate === 1 ? 'Email' : 'Emails'}`} onClose={() => setPicking(null)}>
@@ -526,7 +515,7 @@ export function App() {
               const on = picking.kind === 'one' ? !!open?.labelIds.includes(l.id) : labelId === l.id;
               return (
                 <li key={l.name}>
-                  <button disabled={on} className={l.name === TO_DELETE ? styles.pickDelete : ''} onClick={() => pickLabel(l.name)}>
+                  <button disabled={on} onClick={() => pickLabel(l.name)}>
                     <Blaze name={l.name} size={12} />
                     <span>{short(l.name)}</span>
                     {on && <small>Current</small>}

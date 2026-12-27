@@ -1,4 +1,4 @@
-// The one Claude call: senders and subject patterns in, label groups and To Delete help out. The grouping route uses
+// The one Claude call: senders and subject patterns in, labels (kinds of mail) with their companies out. The grouping route uses
 // it, and so does `npm run check-grouping`, so a key can be tried on this machine with exactly what the server sends.
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -11,8 +11,7 @@ export const MODEL = 'claude-haiku-5-5';
 
 const Answer = z.object({
   categories: z.array(z.object({ name: z.string(), senders: z.array(z.number().int()) })),
-  keep: z.array(z.number().int()),
-  shortLived: z.array(z.object({ name: z.string(), patterns: z.array(z.number().int()) })),
+  splits: z.array(z.object({ name: z.string(), patterns: z.array(z.number().int()) })),
 });
 
 export async function groupSenders(senders: Sender[], patterns: Pattern[] = []): Promise<Sorted> {

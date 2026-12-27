@@ -10,11 +10,11 @@ export function Help({ onClose }: { onClose: () => void }) {
       <ol className={styles.how}>
         <li>
           <b>Scan Mail</b>
-          <p>On the Labels tab, scan 500 emails picked at random from all your mail; it takes under a minute. Check Only Unlabeled Mail to skip mail this app already labeled. Check Suggest To Delete to gather mail that looks safe to delete, like old unread promotions, into its own To Delete suggestion; tap Change to pick how old and see the exact Gmail search. Suggestions come from who sent each email and what kind it is.</p>
+          <p>On the Labels tab, scan 500 emails picked at random from all your mail; it takes under a minute. Check Only Unlabeled Mail to skip mail this app already labeled. Suggestions are kinds of mail, like Receipts and Orders, Money and Bills, Accounts and Security, and Promotions. Claude places each sender by what its mail is, and splits one sender&rsquo;s mail when it differs: Venmo receipts under Money and Bills, its ads under Promotions.</p>
         </li>
         <li>
           <b>Pick Labels</b>
-          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, merge it into another label (Local Deals into Shopping, say; tap its chip there to undo), see the emails it found, or search all your mail for it. Open To Delete to see what it&rsquo;s made of: promotions, plus short-lived mail like codes and shipping updates. Switch off any row you want to keep. You can also make your own labels, or start from a Starter Pack.</p>
+          <p>Tap the circle beside a suggestion to pick it. Open one to rename it, merge it into another label (Local Deals into Shopping, say; tap its chip there to undo), see the emails it found, or search all your mail for it. Open a label to see its companies: tap one to move it to another label or leave it out, or tap Add Sender to put one in. You can also make your own labels, or start from a Starter Pack.</p>
         </li>
         <li>
           <b>Apply Labels</b>
@@ -22,7 +22,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <b>Label From the Mail Tab</b>
-          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, To Delete included, or a new one you name. It replaces the label it had from this app. Remove Label in the same list takes it off instead. You can undo either.</p>
+          <p>Open an email and tap Label, or tap Label All on a list or search, to put it under one of this app&rsquo;s labels, or a new one you name. It replaces the label it had from this app. Remove Label in the same list takes it off instead. You can undo either.</p>
         </li>
         <li>
           <b>Label New Mail</b>
@@ -46,7 +46,7 @@ export function About({ onClose }: { onClose: () => void }) {
         <h3 className="eyebrow">Your Mail</h3>
         <p>It adds, removes, and deletes its own labels, and takes yours off mail only when you tap Remove. If you check Label New Mail Too, it makes Gmail filters that only add its labels to new mail. It can never delete, send, or edit an email.</p>
         <h3 className="eyebrow">Your Data</h3>
-        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, with the subjects that repeat in their mail, numbers blanked out. Claude groups them into labels and spots short-lived mail for To Delete. Email text, and anything from people you know, is never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
+        <p>After a scan, the names and web addresses of the companies that email you go to Claude, Anthropic&rsquo;s AI, with the subjects that repeat in their mail, numbers blanked out. Claude sorts them into kinds of mail, like receipts, bills, and promotions. Email text, and anything from people you know, is never sent. Your sign-in sits in an encrypted cookie, and your picks and run history stay in this browser, kept apart for each Google account. Nothing is stored on a server.</p>
       </div>
     </Sheet>
   );

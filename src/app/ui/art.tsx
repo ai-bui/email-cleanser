@@ -24,13 +24,11 @@ const f = (n: number) => n.toFixed(1);
 
 // Trail blaze colors: the paint foresters use to mark a path, muted to sit with the greens. Avatars share them.
 const BLAZES = ['#2f6b55', '#7d9447', '#a08a3c', '#3f7484', '#7b5a45', '#4f8a5b', '#56677a', '#b0773a', '#86607a', '#5f7a3a'];
-const BERRY = '#a3413a';
 const STONE = '#8a978f';
 
 /** The color that marks a category everywhere. Keyed by its name, so a pile in Mail matches its row in Categories. */
 export function blazeColor(name: string): string {
   const n = name.replace(/^Cleanser\//, '').replace(/\//g, '-').trim().toLowerCase();
-  if (n === 'to delete') return BERRY;
   if (n === 'review') return STONE;
   return BLAZES[hash(n) % BLAZES.length];
 }

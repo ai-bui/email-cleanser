@@ -25,7 +25,8 @@ function read<T>(key: string): T[] {
   }
 }
 
-export const loadRules = () => read<SavedRule>(RULES);
+// A To Delete pick from before the scan stopped suggesting it has no row to show or change, so it's dropped.
+export const loadRules = () => read<SavedRule>(RULES).filter((r) => r.key !== 'delete');
 export const saveRules = (rules: SavedRule[]) => localStorage.setItem(mine(RULES), JSON.stringify(rules));
 
 // Names you gave categories, keyed by the category's key.
@@ -100,8 +101,6 @@ export const saveCustom = (defs: CustomDef[]) => localStorage.setItem(mine(CUSTO
 
 // Yes-or-no choices that stick between visits, such as scanning only unlabeled mail.
 export const SCAN_UNLABELED = 'cleanser.scanUnlabeled';
-export const SCAN_TO_DELETE = 'cleanser.scanToDelete';
-export const SCAN_TO_DELETE_OPTIONS = 'cleanser.scanToDeleteOptions';
 export const APPLY_UNLABELED = 'cleanser.applyUnlabeled';
 export const APPLY_FILTERS = 'cleanser.applyFilters';
 export const loadFlag = (key: string, fallback: boolean) => {
@@ -118,3 +117,14 @@ export const loadSetting = <T,>(key: string, fallback: T): T => {
   }
 };
 export const saveSetting = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
+
+// Senders you moved to another label by hand: the company's domain, and the name of the label it goes to.
+const MOVES = 'cleanser.moves';
+export const loadMoves = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(mine(MOVES)) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+export const saveMoves = (moves: Record<string, string>) => localStorage.setItem(mine(MOVES), JSON.stringify(moves));
