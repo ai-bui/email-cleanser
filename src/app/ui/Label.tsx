@@ -11,7 +11,7 @@ import { Sheet, afterSheet } from './Sheet';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
 import { MAX_EMAILS, PARENT, SignedOut, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
-import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
+import { LONG_MINUTES, applyMinutes, minutesWords, saveLabelRate, timeLeft } from './pace';
 import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, loadSeen, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
@@ -117,6 +117,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [fraction, setFraction] = useState(0);
+  const [leftMin, setLeftMin] = useState(0); // minutes the labeling has left, for the progress card
   const [error, setError] = useState('');
   const [undoAsk, setUndoAsk] = useState<Run | null>(null);
   const [forgetAsk, setForgetAsk] = useState<Run | null>(null);
@@ -288,9 +289,12 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
     pause.current = false;
     try {
       const total = j.todo.reduce((s, t) => s + t.ids.length, 0) || 1;
+      setLeftMin(applyMinutes(total)); // so the estimate is there from the first moment, before a batch finishes
       setStatus('Making labels');
       const map = await ensure([PARENT, ...j.todo.map((t) => t.labelName)]);
       const prior = loadRuns().find((r) => r.at === j.at)?.entries ?? [];
+      const before = prior.reduce((s, e) => s + e.ids.length, 0); // already labeled when this run began, so it isn't counted as speed
+      const began = Date.now();
       const entries: Run['entries'] = [];
       let done = 0;
       for (const t of j.todo) {
@@ -303,6 +307,10 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
           (t.old ?? []).map((o) => o.labelId),
           (k) => {
             setFraction((done + start + k) / total);
+            // This run's own speed beats the saved one once there's enough to go on; the first batch can be slow to start.
+            const did = done + start + k - before;
+            const ms = Date.now() - began;
+            setLeftMin(applyMinutes(total - (done + start + k), did >= 300 && ms >= 3000 ? did / (ms / 60000) : undefined));
             const ids = t.ids.slice(0, start + k);
             pushRun({ at: j.at, what: 'Applied Labels', entries: [...entries, { labelId: map[t.labelName], name: t.labelName, ids, old: oldFor(t.old, ids) }] });
           },
@@ -316,6 +324,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
         done += t.ids.length;
         if (t.ids.length) entries.push({ labelId: map[t.labelName], name: t.labelName, ids: t.ids, old: t.old });
       }
+      saveLabelRate(total - before, Date.now() - began);
       // Filters come last, once the mail you have is labeled. Making one that already exists just finds it, so a resumed
       // job doesn't make doubles. One that Gmail turns down (a search too long, say) doesn't undo the rest.
       const made: OurFilter[] = [];
@@ -499,7 +508,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
         <div className={`card ${styles.card}`}>
           <h2 className="serif">{phase === 'finding' ? 'Finding Emails…' : phase === 'applying' ? 'Labeling…' : phase === 'removing' ? 'Removing…' : 'Undoing…'}</h2>
           <div className="progress"><div style={{ width: phase === 'finding' ? '100%' : `${Math.max(4, fraction * 100)}%` }} /></div>
-          <p className={styles.small}>{status}</p>
+          <p className={styles.small}>{status}{phase === 'applying' && leftMin > 0 ? ` · ${timeLeft(leftMin)} left` : ''}</p>
           {phase !== 'finding' && <p className={styles.small}>Keep this screen open until it finishes.</p>}
           {phase === 'applying' && <button className="btn btnSmall" onClick={() => { pause.current = true; }}>Pause</button>}
         </div>

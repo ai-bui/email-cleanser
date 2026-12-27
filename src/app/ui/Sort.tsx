@@ -15,7 +15,7 @@ import { when } from './format';
 import { ArrowIcon, BoxIcon, CheckIcon, ChevronIcon, CloseIcon, PencilIcon, PlusIcon, RescanIcon } from './icons';
 import { Check } from './Check';
 import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
-import { minutesWords, saveReadRate, scanMinutes } from './pace';
+import { minutesWords, saveReadRate, scanMinutes, timeLeft } from './pace';
 import { Packs } from './Packs';
 import { clearResult, clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
@@ -663,7 +663,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <h2 className="serif">{progress.of ? 'Scanning Samples…' : 'Scanning Mail for Samples…'}</h2>
               <div className="progress"><div style={{ width: `${progress.of ? (progress.done / progress.of) * 100 : 5}%` }} /></div>
               <p className="muted">
-                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left >= 0.75 ? ` · ${minutesWords(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
+                {progress.of ? `${progress.done.toLocaleString()} of ${progress.of.toLocaleString()}${left > 0 ? ` · ${timeLeft(left)} left` : ''}` : <><span className="spinner" />{progress.done ? `${progress.done.toLocaleString()} emails so far` : 'Starting…'}</>}
               </p>
               {waiting > 0 && <p className="muted"><span className="spinner" />Waiting on Gmail{waiting > 1 ? ` · try ${waiting}` : ''}</p>}
               {/* The scan runs in this page, so it stops if the app is closed; what it read so far is saved and can be resumed. */}
@@ -688,7 +688,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             <>
               <div>
                 <h2 className="serif">Find Your Labels</h2>
-                <p className={styles.lede}>Nothing changes in Gmail.</p>
+                <p className={styles.lede}>Nothing changes in Gmail. A scan takes {minutesWords(scanMinutes(SAMPLE))}.</p>
               </div>
               <Check
                 checked={onlyNew}

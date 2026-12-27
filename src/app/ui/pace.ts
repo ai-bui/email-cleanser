@@ -24,12 +24,40 @@ export function saveReadRate(emails: number, ms: number) {
   } catch { /* storage is full or off, so estimates stay on the default */ }
 }
 
-/** Minutes to read or label this many emails, as a fraction. */
+// Labeling speed is measured the same way, under its own name.
+const LABEL_RATE = 'cleanser.labelRate1';
+const savedLabelRate = (): number => {
+  try {
+    const r = Number(localStorage.getItem(LABEL_RATE));
+    return r > 200 && r < 200000 ? r : LABEL_PER_MIN;
+  } catch {
+    return LABEL_PER_MIN;
+  }
+};
+
+/** Remembers how fast labeling really went, once it labeled enough emails to say. */
+export function saveLabelRate(emails: number, ms: number) {
+  if (emails < 500 || ms < 3000) return;
+  const now = emails / (ms / 60000);
+  try {
+    const old = Number(localStorage.getItem(LABEL_RATE));
+    localStorage.setItem(LABEL_RATE, String(Math.round(old > 0 ? (old + now) / 2 : now)));
+  } catch { /* storage is full or off, so estimates stay on the default */ }
+}
+
+/** Minutes to read or label this many emails, as a fraction. `rate` is this run's own speed, once it has one. */
 export const scanMinutes = (emails: number) => emails / savedRate();
-export const applyMinutes = (emails: number) => emails / LABEL_PER_MIN;
+export const applyMinutes = (emails: number, rate?: number) => emails / (rate ?? savedLabelRate());
 
 /** Only ask "are you sure you want to wait" when the job runs past this many minutes. */
 export const LONG_MINUTES = 2;
+
+/** For a bar that is filling: "a few seconds", "about 25 seconds", "about 4 minutes". Seconds go in fives so the number doesn't jitter. */
+export function timeLeft(m: number) {
+  if (m < 0.1) return 'a few seconds';
+  if (m < 0.75) return `about ${Math.max(10, Math.round((m * 60) / 5) * 5)} seconds`;
+  return minutesWords(m);
+}
 
 /** "under a minute", "about a minute", "about 4 minutes". */
 export function minutesWords(m: number) {
