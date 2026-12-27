@@ -105,7 +105,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
   const [phase, setPhase] = useState<'idle' | 'finding' | 'ready' | 'applying' | 'undoing' | 'removing'>('idle');
   const [onMail, setOnMail] = useState<OnMailLabel[]>([]);
   const [yours, setYours] = useState<OnMailLabel[]>([]);
-  const [onlyNew, setOnlyNew] = useState(false); // the checkbox: leave mail that already has one of our labels alone
+  const [onlyNew, setOnlyNew] = useState(true); // the checkbox: leave mail that already has one of our labels alone
   const [newMail, setNewMail] = useState(false); // the checkbox: also make a Gmail filter for each label
   const [filters, setFilters] = useState<OurFilter[]>([]);
   const [canFilter, setCanFilter] = useState(true); // false when this login didn't allow filters
@@ -130,7 +130,7 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
     setRules(loadRules());
     setRuns(loadRuns());
     setJob(loadJob());
-    setOnlyNew(loadFlag(APPLY_UNLABELED, false));
+    setOnlyNew(loadFlag(APPLY_UNLABELED, true));
     setNewMail(loadFlag(APPLY_FILTERS, false));
     refreshLabels();
   }, [active, rev]);
