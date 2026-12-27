@@ -101,3 +101,6 @@
 .movedTag { color: var(--needle); font-size: 12px; }
 /* The row rules for a sender's name would stretch the tick box into an oval, so it keeps its own size here. */
 .people .tick { flex: none; width: 22px; height: 22px; overflow: visible; }
+/* A caption under a button or a form gets room of its own, and a list gets room before the buttons that follow it. */
+.companyActions + p, .rename + p, .actions + p, .pair + p { margin-top: 12px; }
+.people + .companyActions, .foldList + .companyActions { margin-top: 12px; }
