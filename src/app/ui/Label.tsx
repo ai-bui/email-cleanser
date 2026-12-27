@@ -12,7 +12,7 @@ import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
 import { MAX_EMAILS, PARENT, SignedOut, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
 import { LONG_MINUTES, applyMinutes, minutesWords } from './pace';
-import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
+import { APPLY_FILTERS, APPLY_UNLABELED, clearJob, countOf, dropRun, loadJob, loadRuns, loadFlag, loadRules, loadSeen, pushRun, saveFlag, saveJob, saveRules, type Job, type Run, type SavedRule, type UndoEntry } from './rules';
 import styles from './Label.module.css';
 
 // `old` is the labels an earlier run put on some of these emails, which come off as this one goes on. `q` is the
@@ -222,8 +222,18 @@ export function Label({ active, rev, onSignedOut, onGoSort, onToast, onApplied, 
       }
       const claimed = new Set<string>();
       const groups: Group[] = [];
-      const ordered = [...rules].sort((a, b) => rankOf(a.key) - rankOf(b.key));
+      // Suggestions you didn't pick still own their mail, as in the scan, so they go through the order too and only keep
+      // mail out of the picked ones. Any after the last pick can't take anything from it, so they're skipped.
+      const picked = new Set(rules.map((r) => r.key));
+      const lastPick = Math.max(...rules.map((r) => rankOf(r.key)));
+      const skipped = loadSeen().filter((s) => !picked.has(s.key) && s.q && rankOf(s.key) < lastPick);
+      const ordered = [...rules.map((r) => ({ ...r, pick: true })), ...skipped.map((s) => ({ ...s, pick: false }))].sort((a, b) => rankOf(a.key) - rankOf(b.key));
       for (const r of ordered) {
+        if (!r.pick) {
+          setStatus(`Checking ${r.name}`);
+          for (const id of await gather(`(${r.q}) ${base}`)) claimed.add(id);
+          continue;
+        }
         setStatus(r.name);
         const labelName = labelNameFor(r.name);
         const found = await gather(`(${r.q}) ${base}`);

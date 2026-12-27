@@ -29,6 +29,12 @@ function read<T>(key: string): T[] {
 export const loadRules = () => read<SavedRule>(RULES).filter((r) => r.key !== 'delete');
 export const saveRules = (rules: SavedRule[]) => localStorage.setItem(mine(RULES), JSON.stringify(rules));
 
+// Every suggestion from the last scan with its search, picked or not. The preview needs the unpicked ones too: an email
+// belongs to the most specific suggestion that fits, so mail an unpicked one owns must not fall into a picked one.
+const SEEN = 'cleanser.seen';
+export const loadSeen = () => read<SavedRule>(SEEN);
+export const saveSeen = (seen: SavedRule[]) => localStorage.setItem(mine(SEEN), JSON.stringify(seen));
+
 // Names you gave categories, keyed by the category's key.
 export const loadNames = (): Record<string, string> => {
   try {

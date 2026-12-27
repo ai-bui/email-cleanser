@@ -19,7 +19,7 @@ import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
 import { clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
-import { SCAN_UNLABELED, loadCustom, loadFlag, loadAddressMoves, loadLeave, loadMerges, loadMoves, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveAddressMoves, saveLeave, saveMerges, saveMoves, saveNames, saveRules, type SavedRule } from './rules';
+import { SCAN_UNLABELED, loadCustom, loadFlag, loadAddressMoves, loadLeave, loadMerges, loadMoves, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveAddressMoves, saveLeave, saveMerges, saveMoves, saveNames, saveRules, saveSeen, type SavedRule } from './rules';
 import { Sheet, afterSheet, sheetPops } from './Sheet';
 import styles from './Sort.module.css';
 
@@ -170,6 +170,12 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   // Merged suggestions have left the list, and their mail counts under the row they joined (`into` says what joined each).
   const { cats, into } = applyMerges(result?.categories ?? [], merges, nameOf, customs.map((d) => `custom:${d.id}`), leave, domainFor, addressFor);
   const customQ = (d: CustomDef) => joinQ([buildQuery(d), ...(into.get(`custom:${d.id}`) ?? []).map((m) => m.q)]);
+
+  // The Apply tab's preview reads these, so a suggestion you didn't pick still keeps its own mail out of the ones you did.
+  const seenJson = JSON.stringify(cats.map((c) => ({ key: c.key, name: nameOf(c), q: c.q })));
+  useEffect(() => {
+    if (result) saveSeen(JSON.parse(seenJson));
+  }, [seenJson, result]);
 
   // The senders in a suggestion, busiest first: a group already lists its companies; any other row is worked out from its
   // scanned emails. A single-sender row has only the one, so it lists none.
