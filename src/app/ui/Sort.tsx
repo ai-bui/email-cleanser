@@ -17,7 +17,7 @@ import { Check } from './Check';
 import { OFFLINE, SignedOut, countedLabels, errorOf, gather, isOurs, without } from './labeling';
 import { minutesWords, saveReadRate, scanMinutes } from './pace';
 import { Packs } from './Packs';
-import { clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
+import { clearResult, clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
 import { SCAN_UNLABELED, loadCustom, loadFlag, loadAddressMoves, loadLeave, loadMerges, loadMoves, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveAddressMoves, saveLeave, saveMerges, saveMoves, saveNames, saveRules, saveSeen, type SavedRule } from './rules';
 import { Sheet, afterSheet, sheetPops } from './Sheet';
@@ -53,6 +53,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [packs, setPacks] = useState(false);
   const [waiting, setWaiting] = useState(0); // which retry Gmail has made the scan wait for (0 for none), so a spinner shows instead of an error
   const [overAsk, setOverAsk] = useState(false);
+  const [clearAsk, setClearAsk] = useState(false);
   const [saved, setSaved] = useState<SavedScan | null>(null); // a scan that was cut off and can be carried on
   const [grouping, setGrouping] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle'); // Claude gathering senders into groups
   const [whyNot, setWhyNot] = useState(''); // what the server said when grouping failed
@@ -168,7 +169,17 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const addressFor = (id: string) => byId.get(id)?.fromAddress ?? '';
 
   // Merged suggestions have left the list, and their mail counts under the row they joined (`into` says what joined each).
-  const { cats, into } = applyMerges(result?.categories ?? [], merges, nameOf, customs.map((d) => `custom:${d.id}`), leave, domainFor, addressFor);
+  // Two suggestions with one name fill one Gmail label, so they show as one row too (the busier one, or your own label of that
+  // name, keeps it). A merge you made yourself wins.
+  const same: Record<string, string> = {};
+  const owner = new Map(customs.map((d) => [d.name.toLowerCase(), `custom:${d.id}`]));
+  for (const c of [...(result?.categories ?? [])].sort((a, b) => b.count - a.count)) {
+    const name = nameOf(c).toLowerCase();
+    const to = owner.get(name);
+    if (to) same[c.key] = to;
+    else owner.set(name, c.key);
+  }
+  const { cats, into } = applyMerges(result?.categories ?? [], { ...same, ...merges }, nameOf, customs.map((d) => `custom:${d.id}`), leave, domainFor, addressFor);
   const customQ = (d: CustomDef) => joinQ([buildQuery(d), ...(into.get(`custom:${d.id}`) ?? []).map((m) => m.q)]);
 
   // The Apply tab's preview reads these, so a suggestion you didn't pick still keeps its own mail out of the ones you did.
@@ -176,6 +187,26 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   useEffect(() => {
     if (result) saveSeen(JSON.parse(seenJson));
   }, [seenJson, result]);
+
+  // A pick that joined a same-named row moves to it, so nothing is picked out of sight.
+  const sameJson = JSON.stringify(same);
+  useEffect(() => {
+    const to: Record<string, string> = JSON.parse(sameJson);
+    const picks = loadRules();
+    if (!picks.some((r) => to[r.key])) return;
+    const next = picks.filter((r) => !to[r.key]);
+    for (const r of picks) {
+      const t = to[r.key];
+      if (!t || next.some((x) => x.key === t)) continue;
+      const d = customs.find((x) => `custom:${x.id}` === t);
+      const c = cats.find((x) => x.key === t);
+      if (d) next.push({ key: t, name: d.name, q: customQ(d) });
+      else if (c) next.push({ key: t, name: nameOf(c), q: c.q });
+    }
+    saveRules(next);
+    setRules(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sameJson]);
 
   // The senders in a suggestion, busiest first: a group already lists its companies; any other row is worked out from its
   // scanned emails. A single-sender row has only the one, so it lists none.
@@ -579,6 +610,28 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     read(s.ids, [...s.got], s.next, s.total, s.size, !!s.unlabeled).catch(failScan);
   };
 
+  // Forgets the suggestions and everything done to them (picks, names, merges), for a fresh start. Your own labels and
+  // senders you moved by hand stay.
+  const clearSuggestions = () => {
+    const keep = loadRules().filter((r) => r.key.startsWith('custom:'));
+    saveRules(keep);
+    setRules(keep);
+    setNames({});
+    saveNames({});
+    setMerges({});
+    saveMerges({});
+    setLeave({});
+    saveLeave({});
+    saveSeen([]);
+    clearResult();
+    found.current = { splits: [] };
+    setSample([]);
+    setResult(null);
+    setGrouping('idle');
+    setExpanded([]);
+    setPhase('idle');
+  };
+
   const startOver = () => {
     clearScan();
     setSaved(null);
@@ -704,6 +757,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <div className={styles.head}>
             <h3 className="eyebrow">Suggested <span className={styles.read}>· {result.sampleSize.toLocaleString()} scanned</span></h3>
             <span className={styles.bulk}>
+              <button className="btn btnGhost btnSmall" onClick={() => setClearAsk(true)}>Clear</button>
               <button className="btn btnGhost btnSmall" onClick={() => setAll(!allKept)}>{allKept ? 'Deselect All' : 'Select All'}</button>
               <FoldButton allOpen={cats.every((c) => expanded.includes(c.key))} onClick={() => foldAll(cats.map((c) => c.key))} />
             </span>
@@ -913,6 +967,16 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           tone="berry"
           onCancel={() => setDeleteAsk(null)}
           onConfirm={() => { const d = deleteAsk; setDeleteAsk(null); removeCustom(d); }}
+        />
+      )}
+      {clearAsk && (
+        <Confirm
+          title="Clear Suggestions?"
+          body="Removes the suggested labels, and your picks, names, and merges for them. Your own labels stay. Nothing changes in Gmail."
+          action="Clear"
+          tone="berry"
+          onCancel={() => setClearAsk(false)}
+          onConfirm={() => { setClearAsk(false); clearSuggestions(); }}
         />
       )}
       {overAsk && (

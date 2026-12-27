@@ -54,6 +54,7 @@ async function claim<T>(key: string): Promise<T | null> {
   return old;
 }
 
+export const clearResult = () => run('readwrite', (st) => st.delete(mine('result')));
 export const saveResult = (r: Omit<SavedResult, 'savedAt'>) => run('readwrite', (st) => st.put({ ...r, savedAt: Date.now() }, mine('result')));
 /** Changes part of the last scan's result, keeping when it was made, so switching a row off doesn't make it look new. */
 export async function updateResult(patch: Partial<Omit<SavedResult, 'savedAt'>>) {
