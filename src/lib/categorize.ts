@@ -85,8 +85,8 @@ export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: str
   const domain = rootDomain(m.fromAddress);
   const g = groups[domain];
   if (g) {
-    const text = g.splits?.length ? subjectTemplate(m.subject, 2)?.text : undefined;
-    const split = text ? g.splits!.find((x) => x.text === text) : undefined;
+    const text = g.splits?.some((x) => x.text) ? subjectTemplate(m.subject, 2)?.text : undefined;
+    const split = g.splits?.find((x) => (x.address ? x.address === m.fromAddress : !!text && x.text === text));
     return split ? { key: split.key, name: split.name, q: split.q } : { key: g.key, name: g.name, q: g.q };
   }
   if (WEBMAIL.has(domain)) return { key: `from:${m.fromAddress}`, q: `from:${m.fromAddress}`, name: `From ${m.fromName}` };
@@ -235,7 +235,7 @@ export type MergedIn = { key: string; name: string; count: number; q: string };
  * target is a row in the list and not itself merged, so a stale one just shows the suggestion again. `extraTargets` are
  * rows that aren't suggestions (your own labels). `into` says what joined each row, for undoing it.
  */
-export function applyMerges(cats: Category[], merges: Record<string, string>, nameOf: (c: Category) => string, extraTargets: string[] = [], leave: Record<string, string[]> = {}, domainOf: (id: string) => string = () => '') {
+export function applyMerges(cats: Category[], merges: Record<string, string>, nameOf: (c: Category) => string, extraTargets: string[] = [], leave: Record<string, string[]> = {}, domainOf: (id: string) => string = () => '', addressOf: (id: string) => string = () => '') {
   const alive = new Set([...cats.map((c) => c.key), ...extraTargets]);
   const aims = (c: Category) => !!merges[c.key] && merges[c.key] !== c.key && alive.has(merges[c.key]);
   const aimed = new Set(cats.filter(aims).map((c) => c.key));
@@ -260,21 +260,30 @@ export function applyMerges(cats: Category[], merges: Record<string, string>, na
       ...(parts ? { parts } : {}),
     };
   });
-  // Companies left out of a group drop from its count, and its search skips them.
+  // Senders removed from a label (a company by `from:domain`, one address by `from:address`) drop from its count, and its
+  // search skips them.
   const trimmed = out.map((c): Category => {
     const skip = new Set(leave[c.key] ?? []);
-    // A row with no company list (a Gmail tab, a repeated subject) leaves senders out by their address, `from:domain`.
-    if (!c.parts && skip.size) {
-      const gone = new Map<string, number>();
-      const ids = c.ids.filter((id) => { const q = `from:${domainOf(id)}`; if (!skip.has(q)) return true; gone.set(q, (gone.get(q) ?? 0) + 1); return false; });
-      const left = [...skip].map((q) => ({ name: q.slice(5), q, count: gone.get(q) ?? 0 }));
-      return { ...c, ids, count: ids.length, share: c.count ? c.share * (ids.length / c.count) : 0, q: `(${c.q}) -(${left.map((p) => p.q).join(' OR ')})`, left };
-    }
-    const left = c.parts?.filter((p) => skip.has(p.q)) ?? [];
-    if (!left.length || !c.parts) return c;
+    if (!skip.size) return c;
+    const byIds = new Map<string, number>(); // what each removal took, counted from the scanned emails
+    const viaAddress = new Map<string, number>(); // address removals, by the company part they come out of
+    const ids = c.ids.filter((id) => {
+      const d = `from:${domainOf(id)}`;
+      const a = `from:${addressOf(id)}`;
+      const hit = skip.has(d) ? d : skip.has(a) ? a : '';
+      if (!hit) return true;
+      byIds.set(hit, (byIds.get(hit) ?? 0) + 1);
+      if (hit === a) viaAddress.set(d, (viaAddress.get(d) ?? 0) + 1);
+      return false;
+    });
+    const left = [...skip].map((q) => {
+      const part = c.parts?.find((p) => p.q === q);
+      return { name: part?.name ?? q.slice(5), q, count: part?.count ?? byIds.get(q) ?? 0 };
+    });
     const gone = left.reduce((t, p) => t + p.count, 0);
     const count = Math.max(0, c.count - gone);
-    return { ...c, count, share: c.count ? c.share * (count / c.count) : 0, q: `(${c.q}) -(${left.map((p) => p.q).join(' OR ')})`, parts: c.parts.filter((p) => !skip.has(p.q)), left };
+    const parts = c.parts?.filter((p) => !skip.has(p.q)).map((p) => ({ ...p, count: p.count - (viaAddress.get(p.q) ?? 0) })).filter((p) => p.count > 0);
+    return { ...c, ids, count, share: c.count ? c.share * (count / c.count) : 0, q: `(${c.q}) -(${left.map((p) => p.q).join(' OR ')})`, ...(parts ? { parts } : {}), left };
   });
   return { cats: trimmed, into };
 }

@@ -128,3 +128,14 @@ export const loadMoves = (): Record<string, string> => {
   }
 };
 export const saveMoves = (moves: Record<string, string>) => localStorage.setItem(mine(MOVES), JSON.stringify(moves));
+
+// Single addresses moved to another label by hand (a company can write from several), as address and label name.
+const ADDRESS_MOVES = 'cleanser.addressMoves';
+export const loadAddressMoves = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(mine(ADDRESS_MOVES)) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+export const saveAddressMoves = (moves: Record<string, string>) => localStorage.setItem(mine(ADDRESS_MOVES), JSON.stringify(moves));

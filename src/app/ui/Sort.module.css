@@ -95,3 +95,7 @@
 .addrs li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .addrs span { min-width: 0; overflow-wrap: anywhere; }
 .addrs small { flex: none; color: var(--muted); font-size: 12.5px; }
+/* A tick box at the left of an address row, round like the picks in the list. */
+.tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; background: var(--card); }
+.tickOn { background: var(--spruce); border-color: var(--spruce); color: #f6f4ec; }
+.movedTag { color: var(--needle); font-size: 12px; }

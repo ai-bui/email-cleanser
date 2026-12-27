@@ -115,3 +115,27 @@ test('a Gmail tab with the same name as one of Claude\'s labels joins it: one la
   assert.equal(categories[0].q, '(from:shop.com) OR (category:promotions)');
   assert.equal(categories[0].kind, 'group');
 });
+
+test('one address of a company can go to another label while the rest stays', () => {
+  const map = groupOf([{ name: 'Receipts and Orders', domains: ['amazon.com'] }], [{ name: 'Promotions', domain: 'amazon.com', address: 'deals@amazon.com' }]);
+  assert.equal(map['amazon.com'].q, 'from:amazon.com -(from:deals@amazon.com)');
+  assert.equal(map['amazon.com'].splits?.[0].address, 'deals@amazon.com');
+  const sample = [...many(6, 'orders@amazon.com', 'Amazon'), ...many(6, 'deals@amazon.com', 'Amazon Deals')];
+  const { categories } = propose(sample, NOW, map);
+  assert.equal(categories.find((c) => c.name === 'Receipts and Orders')?.count, 6);
+  const promo = categories.find((c) => c.name === 'Promotions');
+  assert.equal(promo?.count, 6);
+  assert.equal(promo?.q, 'from:deals@amazon.com');
+});
+
+test('removing one address from a group takes only its emails and skips only it in the search', async () => {
+  const { applyMerges } = await import('../src/lib/categorize.ts');
+  const dom: Record<string, string> = { a: 'amazon.com', b: 'amazon.com', c: 'amazon.com' };
+  const adr: Record<string, string> = { a: 'orders@amazon.com', b: 'deals@amazon.com', c: 'deals@amazon.com' };
+  const group = { key: 'group:shop', name: 'Shopping', q: 'from:amazon.com', kind: 'group' as const, count: 3, share: 0.3, ids: ['a', 'b', 'c'], topSenders: [], parts: [{ name: 'Amazon', q: 'from:amazon.com', count: 3 }] };
+  const { cats } = applyMerges([group], {}, (c) => c.name, [], { 'group:shop': ['from:deals@amazon.com'] }, (id) => dom[id], (id) => adr[id]);
+  assert.equal(cats[0].count, 1);
+  assert.equal(cats[0].q, '(from:amazon.com) -(from:deals@amazon.com)');
+  assert.equal(cats[0].parts?.[0].count, 1);
+  assert.equal(cats[0].left?.[0].count, 2);
+});

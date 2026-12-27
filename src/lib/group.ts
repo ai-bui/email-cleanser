@@ -10,14 +10,14 @@ import { isPersonal, patternQ, rootDomain, subjectTemplate } from './categorize.
 export type Sender = { domain: string; name: string; count: number };
 /** A subject that repeats in company mail, with its numbers blanked out ("your code is #"), and its busiest sender. */
 export type Pattern = { text: string; domain: string; count: number };
-/** A kind of mail from one company that belongs under a different label than the rest of its mail: Venmo's ads, say, among its receipts. */
-export type Split = { name: string; domain: string; text: string };
+/** Part of one company's mail that belongs under a different label than the rest: Venmo's ads (a subject), or one address of a company (an address). */
+export type Split = { name: string; domain: string; text?: string; address?: string };
 /** Everything Claude's answer gives the scan: the labels with the companies in them, and mail that goes elsewhere. */
 export type Sorted = { groups: Grouping; splits: Split[] };
 /** What comes back from grouping: a label name and the domains it covers. */
 export type Grouping = { name: string; domains: string[] }[];
 /** Where a domain's mail goes: its label, and any of its subjects that go to another label instead. */
-export type GroupOf = Record<string, { key: string; name: string; q: string; splits?: { text: string; key: string; name: string; q: string }[] }>;
+export type GroupOf = Record<string, { key: string; name: string; q: string; splits?: { text?: string; address?: string; key: string; name: string; q: string }[] }>;
 
 /** The kinds of mail a company is sorted into, each with what belongs in it, as Claude is told. */
 export const KINDS: [name: string, about: string][] = [
@@ -151,8 +151,8 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * Which label each domain's mail goes to, with that label's Gmail search. A label lists at most 60 domains, so a domain
  * past that stays on its own, and what a scan suggests always matches what applying the label would find.
  *
- * A split sends one subject from a company to another label: that label's search gains `(from:company subject:…)`, and
- * the company's own label's search skips it, so the scan and the whole-mailbox search agree.
+ * A split sends part of a company's mail (one subject, or one address) to another label: that label's search gains the
+ * part, and the company's own label's search skips it, so the scan and the whole-mailbox search agree.
  */
 export function groupOf(groups: Grouping, splits: Split[] = []): GroupOf {
   const out: GroupOf = {};
@@ -172,39 +172,55 @@ export function groupOf(groups: Grouping, splits: Split[] = []): GroupOf {
     byKey.set(key, cur);
   }
   // A split into a label no company is in still makes that label.
-  const into = new Map<string, { name: string; domain: string; text: string }[]>();
-  const away = new Map<string, string[]>(); // a company's subjects that go elsewhere
+  const keyOf = (s: Split) => `group:${slug(cleanName(s.name))}`;
+  const into = new Map<string, Split[]>();
+  const away = new Map<string, Split[]>(); // a company's parts that go elsewhere
+  const used: Split[] = [];
   for (const s of splits) {
     const name = cleanName(s.name);
-    const key = `group:${slug(name)}`;
+    const key = keyOf(s);
     if (!name || key === 'group:' || (into.get(key)?.length ?? 0) >= MAX_SPLITS || (away.get(s.domain)?.length ?? 0) >= MAX_SPLITS) continue;
     if (!byKey.has(key)) byKey.set(key, { name, domains: [] });
-    into.set(key, [...(into.get(key) ?? []), { name, domain: s.domain, text: s.text }]);
-    away.set(s.domain, [...(away.get(s.domain) ?? []), s.text]);
+    into.set(key, [...(into.get(key) ?? []), s]);
+    away.set(s.domain, [...(away.get(s.domain) ?? []), s]);
+    used.push(s);
   }
-  const splitQ = (domain: string, texts: string[]) => `from:${domain} ${texts.length === 1 ? patternQ(texts[0]) : `(${texts.map(patternQ).join(' OR ')})`}`;
+  // The Gmail search for some of a company's parts: its subjects together, and its addresses together.
+  const textsQ = (domain: string, texts: string[]) => `from:${domain} ${texts.length === 1 ? patternQ(texts[0]) : `(${texts.map(patternQ).join(' OR ')})`}`;
+  const addrQ = (addrs: string[]) => (addrs.length === 1 ? `from:${addrs[0]}` : `from:(${addrs.join(' OR ')})`);
+  const partsQ = (domain: string, list: Split[]) => {
+    const texts = list.filter((s) => s.text).map((s) => s.text!);
+    const addrs = list.filter((s) => s.address).map((s) => s.address!);
+    return [...(texts.length ? [textsQ(domain, texts)] : []), ...(addrs.length ? [addrQ(addrs)] : [])];
+  };
+  const skipQ = (domain: string) => partsQ(domain, away.get(domain) ?? []).map((q) => `-(${q})`).join(' ');
   const targets = new Map<string, { key: string; name: string; q: string }>();
   for (const [key, g] of byKey) {
     const own = g.domains.length === 1 ? `from:${g.domains[0]}` : `from:(${g.domains.join(' OR ')})`;
-    const skip = g.domains.filter((d) => away.has(d)).map((d) => `-(${splitQ(d, away.get(d)!)})`);
+    const skip = g.domains.filter((d) => away.has(d)).map(skipQ);
     const terms: string[] = [];
     if (g.domains.length) terms.push(skip.length ? `${own} ${skip.join(' ')}` : own);
-    for (const s of into.get(key) ?? []) terms.push(splitQ(s.domain, [s.text]));
+    for (const s of into.get(key) ?? []) terms.push(...partsQ(s.domain, [s]));
     const q = terms.length === 1 ? terms[0] : terms.map((t) => `(${t})`).join(' OR ');
     targets.set(key, { key, name: g.name, q });
     for (const d of g.domains) out[d] = { key, name: g.name, q };
   }
-  // Each company's own subjects that go to another label are told apart when mail is sorted.
-  for (const s of splits) {
-    const key = `group:${slug(cleanName(s.name))}`;
-    const t = targets.get(key);
-    if (!t || !(into.get(key) ?? []).some((x) => x.domain === s.domain && x.text === s.text)) continue;
-    const texts = away.get(s.domain)!;
-    const cur = out[s.domain] ?? { key: `from:${s.domain}`, name: `From ${titleCase(s.domain.split('.')[0])}`, q: `from:${s.domain} -(${texts.length === 1 ? patternQ(texts[0]) : `(${texts.map(patternQ).join(' OR ')})`})` };
-    out[s.domain] = { ...cur, splits: [...(cur.splits ?? []), { text: s.text, key: t.key, name: t.name, q: t.q }] };
+  // Each company's parts that go to another label are told apart when mail is sorted.
+  for (const s of used) {
+    const t = targets.get(keyOf(s));
+    if (!t) continue;
+    const cur = out[s.domain] ?? { key: `from:${s.domain}`, name: `From ${titleCase(s.domain.split('.')[0])}`, q: `from:${s.domain} ${skipQ(s.domain)}` };
+    out[s.domain] = { ...cur, splits: [...(cur.splits ?? []), { ...(s.address ? { address: s.address } : { text: s.text }), key: t.key, name: t.name, q: t.q }] };
   }
   return out;
 }
+
+/** Addresses moved by hand (an address to the name of a label) as splits, so one address of a company can go elsewhere. */
+export const addressSplits = (moves: Record<string, string>): Split[] =>
+  Object.entries(moves).flatMap(([address, raw]) => {
+    const name = kindNamed(raw) ?? cleanName(raw);
+    return name && address.includes('@') ? [{ name, domain: rootDomain(address), address }] : [];
+  });
 
 /**
  * Applies the senders you moved by hand (a domain to the name of a label). The domain leaves the label Claude put it in
