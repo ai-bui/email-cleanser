@@ -20,7 +20,7 @@ import { Packs } from './Packs';
 import { clearScan, loadMail, loadResult, loadScan, rememberMail, saveResult, saveScan, type SavedScan } from './scanStore';
 import { useKeepAwake } from './useKeepAwake';
 import { SCAN_UNLABELED, loadCustom, loadFlag, loadAddressMoves, loadLeave, loadMerges, loadMoves, loadNames, loadRules, loadRuns, saveCustom, saveFlag, saveAddressMoves, saveLeave, saveMerges, saveMoves, saveNames, saveRules, type SavedRule } from './rules';
-import { Sheet } from './Sheet';
+import { Sheet, afterSheet, sheetPops } from './Sheet';
 import styles from './Sort.module.css';
 
 // Google now caps each account at 15,000 Gmail units a minute for this app, and reading an email costs 5, so 50 emails a
@@ -74,6 +74,33 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [mergeAsk, setMergeAsk] = useState<{ src: Category; target: { key: string; name: string } } | null>(null);
   useKeepAwake(phase === 'scanning');
   const pause = useRef(false);
+  // The scan card opened again with Rescan is a screen of its own, so it takes a history step and the phone's Back
+  // returns to the suggestions instead of leaving the app. The refs let the listener see what's on screen now.
+  const rescanStep = useRef(false);
+  const shown = useRef({ phase, hasResult: !!result });
+  shown.current = { phase, hasResult: !!result };
+  useEffect(() => {
+    const back = (e: PopStateEvent) => {
+      if (sheetPops.has(e) || !rescanStep.current) return;
+      rescanStep.current = false;
+      if (shown.current.phase === 'idle' && shown.current.hasResult) setPhase('done');
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  const openRescan = () => {
+    history.pushState({ rescan: true }, '');
+    rescanStep.current = true;
+    setPhase('idle');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  // Leaving the card any way but Back gives its step back, so Back later doesn't seem to do nothing.
+  const closeRescan = () => {
+    if (rescanStep.current) {
+      rescanStep.current = false;
+      history.back();
+    }
+  };
   const groupRun = useRef(0); // lets a new scan ignore a grouping answer for the one before it
   const live = useRef<Omit<SavedScan, 'savedAt'> | null>(null); // what the running scan would save right now
   // What Claude found for the scan on screen. A ref, since the scan's async steps read it.
@@ -412,6 +439,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   };
 
   const scan = async () => {
+    closeRescan();
     groupRun.current++;
     setGrouping('idle');
     setPhase('scanning');
@@ -612,7 +640,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               {/* Opened again with Rescan, so there's a way back to the suggestions without scanning. */}
               {result ? (
                 <div className={styles.pair}>
-                  <button className="btn" onClick={() => setPhase('done')}>Cancel</button>
+                  <button className="btn" onClick={() => { closeRescan(); setPhase('done'); }}>Cancel</button>
                   <button className="btn btnPrimary" onClick={scan}>Scan Sample</button>
                 </div>
               ) : (
@@ -625,7 +653,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       {error && <p className="error">{error}</p>}
       {/* Brings back the scan card, so a new scan can be run. These suggestions stay until it starts. */}
       {phase === 'done' && !thinking && (
-        <button className={`btn btnSoft btnWide ${styles.rescan}`} onClick={() => { setPhase('idle'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><RescanIcon /> Rescan</button>
+        <button className={`btn btnSoft btnWide ${styles.rescan}`} onClick={openRescan}><RescanIcon /> Rescan</button>
       )}
 
       <div className={styles.head}>
@@ -798,7 +826,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
               <p className={`muted ${styles.foldNote}`}>{list[0]?.[0] ?? company.domain}</p>
             )}
             <div className={styles.companyActions}>
-              <button className="btn btnSoft" onClick={() => { setCompany(null); onSearch(`from:${partial ? (chosen.length === 1 ? chosen[0] : `(${chosen.join(' OR ')})`) : company.domain}`); }}>Show Its Mail</button>
+              <button className="btn btnSoft" onClick={() => { const q = `from:${partial ? (chosen.length === 1 ? chosen[0] : `(${chosen.join(' OR ')})`) : company.domain}`; setCompany(null); afterSheet(() => onSearch(q)); }}>Show Its Mail</button>
               <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick({ ...c, addresses: chosen }); }}>{partial ? `Move ${chosen.length} Selected To…` : 'Move All To…'}</button>
               <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, partial ? chosen.map((a) => `from:${a}`) : `from:${c.domain}`, true); }}>{partial ? `Remove ${chosen.length} Selected` : 'Remove All From Label'}</button>
             </div>

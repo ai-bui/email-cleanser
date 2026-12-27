@@ -7,7 +7,7 @@ import { ChevronIcon } from './icons';
 import { Check } from './Check';
 import { Confirm } from './Confirm';
 import { FoldButton } from './FoldButton';
-import { Sheet } from './Sheet';
+import { Sheet, afterSheet } from './Sheet';
 import { useKeepAwake } from './useKeepAwake';
 import type { OurFilter } from '@/lib/gmail';
 import { MAX_EMAILS, PARENT, SignedOut, change, countedLabels, deleteLabel, ensure, gather, isOurs, labelNameFor, listFilters, makeFilter, newestWords, removeFilter, undoRun, undoWords, undoneWords, without } from './labeling';
@@ -39,22 +39,6 @@ function Filters({ filters, onOpen }: { filters: OurFilter[]; onOpen: (f: OurFil
       </ul>
     </div>
   );
-}
-
-/**
- * A drawer gives back its Back-button step as it closes. Waiting for that before jumping to Mail lets the jump add its
- * own step after it, so Back from Mail returns here. The timer covers a close that had no step to give back.
- */
-function afterSheet(run: () => void) {
-  let done = false;
-  const go = () => {
-    if (done) return;
-    done = true;
-    window.removeEventListener('popstate', go);
-    run();
-  };
-  window.addEventListener('popstate', go);
-  setTimeout(go, 500);
 }
 
 /** The companies a filter's search names, when it's the plain "from these senders" kind this app makes from a scan. */

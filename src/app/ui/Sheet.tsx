@@ -51,6 +51,22 @@ if (typeof window !== 'undefined') {
 /** Whether the person just tapped, so a history step added now won't be skipped by Back. Unknown counts as yes. */
 const tapped = () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true;
 
+/**
+ * A drawer gives back its Back-button step as it closes. Waiting for that before jumping to Mail lets the jump add its
+ * own step after it, so Back from Mail returns here. The timer covers a close that had no step to give back.
+ */
+export function afterSheet(run: () => void) {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', go);
+    run();
+  };
+  window.addEventListener('popstate', go);
+  setTimeout(go, 500);
+}
+
 /** A panel that slides up from the bottom. Tapping outside it, the close button, or Escape dismisses it. */
 export function Sheet({ title, banner, onClose, onBack, actions, children }: { title?: React.ReactNode; banner?: React.ReactNode; onClose: () => void; onBack?: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
   const close = useRef(onClose);
