@@ -22,11 +22,14 @@ type Plan = { groups: Group[] };
 
 /** The Gmail filters this app made, each labeling new mail, with a way to stop one. */
 function Filters({ filters, onOpen }: { filters: OurFilter[]; onOpen: (f: OurFilter) => void }) {
+  const [shown, setShown] = useState(true);
   if (!filters.length) return null;
   return (
     <div className={styles.runs}>
-      <h3 className="eyebrow">Filters Created From This App</h3>
-      <ul className={`card ${styles.plain}`}>
+      <div className={styles.runsHead}>
+        <SectionTitle title="Filters Created From This App" open={shown} onToggle={() => setShown((v) => !v)} />
+      </div>
+      {shown && <ul className={`card ${styles.plain}`}>
         {filters.map((f) => (
           <li key={f.id} className={styles.tap}>
             <button className={styles.tapRow} onClick={() => onOpen(f)}>
@@ -36,7 +39,7 @@ function Filters({ filters, onOpen }: { filters: OurFilter[]; onOpen: (f: OurFil
             </button>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
 }
@@ -554,13 +557,26 @@ function Interrupted({ job, runs, onResume, onDiscard }: { job: Job; runs: Run[]
 
 type OnMailLabel = { id: string; name: string; count: number };
 
+/** A section heading with a caret that opens or closes the section under it. */
+function SectionTitle({ title, open, onToggle }: { title: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button className={styles.sectionBtn} aria-expanded={open} onClick={onToggle}>
+      <span className={`${styles.chev} ${open ? styles.chevOpen : ''}`}><ChevronIcon /></span>
+      <h3 className="eyebrow">{title}</h3>
+    </button>
+  );
+}
+
 /** Labels on your mail, each with a way to take it off all of those emails at once. */
 function OnMail({ title, labels, onRemove }: { title: string; labels: OnMailLabel[]; onRemove: (l: OnMailLabel) => void }) {
+  const [shown, setShown] = useState(true);
   if (!labels.length) return null;
   return (
     <div className={styles.runs}>
-      <h3 className="eyebrow">{title}</h3>
-      <ul className={`card ${styles.plain}`}>
+      <div className={styles.runsHead}>
+        <SectionTitle title={title} open={shown} onToggle={() => setShown((v) => !v)} />
+      </div>
+      {shown && <ul className={`card ${styles.plain}`}>
         {labels.map((l) => (
           <li key={l.id}>
             <Blaze name={l.name} size={12} />
@@ -568,12 +584,10 @@ function OnMail({ title, labels, onRemove }: { title: string; labels: OnMailLabe
             <button className="btn btnSmall" onClick={() => onRemove(l)}>Remove</button>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
 }
-
-
 
 /** Runs saved before the wording changed say "Label Now" or "Apply Labels"; show them in the past tense like the rest. */
 const titleOf = (r: Run) => (r.what === 'Label Now' || r.what === 'Apply Labels' ? 'Applied Labels' : r.what);
@@ -581,15 +595,16 @@ const titleOf = (r: Run) => (r.what === 'Label Now' || r.what === 'Apply Labels'
 /** Past runs, newest first. Each row shows what it did and how many emails; open it for the label list, the date, and Undo. */
 function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => void; onForget: (r: Run) => void }) {
   const [open, setOpen] = useState<number[]>([]);
+  const [shown, setShown] = useState(true);
   const foldAll = () => setOpen((o) => (runs.every((r) => o.includes(r.at)) ? [] : runs.map((r) => r.at)));
   const toggle = (at: number) => setOpen((o) => (o.includes(at) ? o.filter((x) => x !== at) : [...o, at]));
   return (
     <div className={styles.runs}>
       <div className={styles.runsHead}>
-        <h3 className="eyebrow">Recent Runs</h3>
-        <FoldButton allOpen={runs.every((r) => open.includes(r.at))} onClick={foldAll} />
+        <SectionTitle title="Recent Runs" open={shown} onToggle={() => setShown((v) => !v)} />
+        {shown && <FoldButton allOpen={runs.every((r) => open.includes(r.at))} onClick={foldAll} />}
       </div>
-      <ul className={`card ${styles.accordion}`}>
+      {shown && <ul className={`card ${styles.accordion}`}>
         {runs.map((r) => {
           const on = open.includes(r.at);
           return (
@@ -622,7 +637,7 @@ function Runs({ runs, onUndo, onForget }: { runs: Run[]; onUndo: (r: Run) => voi
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </div>
   );
 }
