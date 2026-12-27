@@ -752,7 +752,19 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       })()}
       {company && (
         <Sheet title={company.name} onClose={() => setCompany(null)}>
-          <p className={`muted ${styles.foldNote}`}>{company.domain}</p>
+          {(() => {
+            // The real addresses this company wrote from in the scan, busiest first, since one company can use several.
+            const by = new Map<string, number>();
+            for (const m of sample) if (rootDomain(m.fromAddress) === company.domain) by.set(m.fromAddress, (by.get(m.fromAddress) ?? 0) + 1);
+            const list = [...by].sort((a, b) => b[1] - a[1]);
+            if (!list.length) return <p className={`muted ${styles.foldNote}`}>{company.domain}</p>;
+            return (
+              <ul className={styles.addrs}>
+                {list.slice(0, 6).map(([a, n]) => <li key={a}><span>{a}</span><small>{n.toLocaleString()}</small></li>)}
+                {list.length > 6 && <li><span className="muted">and {list.length - 6} more</span></li>}
+              </ul>
+            );
+          })()}
           <div className={styles.companyActions}>
             <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); onSearch(`from:${c.domain}`); }}>Show Its Mail</button>
             <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick(c); }}>Move To…</button>

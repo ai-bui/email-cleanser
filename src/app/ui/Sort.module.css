@@ -90,3 +90,8 @@
 .people small { color: var(--muted); font-size: 12.5px; }
 .people svg { flex: none; color: var(--faint); }
 .peopleMore { display: flex; justify-content: space-between; margin: 0 0 12px; font-size: 13.5px; }
+/* The addresses a company wrote from, at the top of its sheet. */
+.addrs { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.addrs li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.addrs span { min-width: 0; overflow-wrap: anywhere; }
+.addrs small { flex: none; color: var(--muted); font-size: 12.5px; }

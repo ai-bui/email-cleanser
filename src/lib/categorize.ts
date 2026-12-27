@@ -103,9 +103,15 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   const sorted = [...sample].sort((a, b) => b.date - a.date);
   const byId = new Map(sample.map((m) => [m.id, m]));
 
-  // A Gmail tab or receipt search that shares a name with one of Claude's labels is told apart from it: it gets what that label missed.
-  const taken = new Set(Object.values(groupMap).flatMap((g) => [g.name, ...(g.splits ?? []).map((x) => x.name)]));
-  const builtin = PRIORITY.map((key) => BUILTIN.find((b) => b.key === key)!).map((b) => (taken.has(b.name) ? { ...b, name: `Other ${b.name}` } : b));
+  // A Gmail tab or receipt search that shares a name with one of Claude's labels is the same label: the tab's mail joins
+  // it, and the label's search gains the tab's search, so there is one Promotions, not two.
+  const named = new Map<string, { key: string; name: string; q: string }>();
+  for (const g of Object.values(groupMap)) {
+    named.set(g.name.toLowerCase(), g);
+    for (const x of g.splits ?? []) named.set(x.name.toLowerCase(), x);
+  }
+  const builtin = PRIORITY.map((key) => BUILTIN.find((b) => b.key === key)!);
+  const tabQ = new Map<string, string[]>(); // a label's key, and the Gmail searches of tabs that joined it
 
   // A sender Claude didn't place only gets a row of its own for mail Gmail's own signals can't place (its tab, receipts,
   // a mailing list). Everything else about it goes where that mail belongs, so "From a sender" stays the rare case.
@@ -149,7 +155,11 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
       hit = { key: t.key, name: t.name, q: t.q, kind: 'subject' };
     } else {
       const b = builtin.find((x) => x.test(m, now));
-      if (b) hit = { key: b.key, name: b.name, q: b.q, kind: 'builtin' };
+      const same = b && named.get(b.name.toLowerCase());
+      if (b && same) {
+        hit = { key: same.key, name: same.name, q: same.q, kind: 'group' };
+        tabQ.set(same.key, [...new Set([...(tabQ.get(same.key) ?? []), b.q])]);
+      } else if (b) hit = { key: b.key, name: b.name, q: b.q, kind: 'builtin' };
     }
     if (!hit) {
       unmatched.push(m.id);
@@ -167,7 +177,8 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
       tally.set(name, (tally.get(name) ?? 0) + 1);
     }
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
-    return { ...c, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
+    const joined = tabQ.get(c.key);
+    return { ...c, q: joined ? joinQ([c.q, ...joined]) : c.q, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
   });
   // Two suggestions never share a name: the one that isn't one of Claude's labels (a Gmail tab, a sender, a subject) gives way.
   const seen = new Set(categories.filter((c) => c.kind === 'group').map((c) => c.name.toLowerCase()));
