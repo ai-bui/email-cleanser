@@ -54,6 +54,18 @@ const PERSONAL = {
   name: 'Personal',
   q: `from:(${[...WEBMAIL].join(' OR ')}) -category:promotions -category:social -category:updates -category:forums`,
 };
+// People you moved to another label leave Personal's search too, so applying both never puts them back in Personal.
+// Worked out once per set of groups, since every email asks.
+const personalFor = new WeakMap<GroupOf, typeof PERSONAL>();
+function personalOf(groups: GroupOf): typeof PERSONAL {
+  let p = personalFor.get(groups);
+  if (!p) {
+    const away = Object.entries(groups).flatMap(([d, g]) => (WEBMAIL.has(d) ? (g.splits ?? []).flatMap((s) => (s.address ? [s.address] : [])) : []));
+    p = away.length ? { ...PERSONAL, q: `${PERSONAL.q} -from:(${away.join(' OR ')})` } : PERSONAL;
+    personalFor.set(groups, p);
+  }
+  return p;
+}
 const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu']);
 
 /** The company-level domain: "mail.amazon.com" becomes "amazon.com". Close enough for sorting mail. */
@@ -94,12 +106,15 @@ export function subjectTemplate(subject: string, minWords = 3): { key: string; n
 export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: string; q: string; name: string } {
   const domain = rootDomain(m.fromAddress);
   const g = groups[domain];
+  if (WEBMAIL.has(domain)) {
+    const moved = g?.splits?.find((x) => x.address === m.fromAddress);
+    return moved ? { key: moved.key, name: moved.name, q: moved.q } : personalOf(groups);
+  }
   if (g) {
     const text = g.splits?.some((x) => x.text) ? subjectTemplate(m.subject, 2)?.text : undefined;
     const split = g.splits?.find((x) => (x.address ? x.address === m.fromAddress : !!text && x.text === text));
     return split ? { key: split.key, name: split.name, q: split.q } : { key: g.key, name: g.name, q: g.q };
   }
-  if (WEBMAIL.has(domain)) return PERSONAL;
   return { key: `from:${domain}`, q: `from:${domain}`, name: `From ${titleCase(domain.split('.')[0])}` };
 }
 

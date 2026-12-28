@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { propose, rankOf } from '../src/lib/categorize.ts';
 import type { MessageSummary } from '../src/lib/gmail.ts';
-import { fromAnswer, fromNumbers, groupOf, groupingPrompt, sendersOf } from '../src/lib/group.ts';
+import { addressSplits, fromAnswer, fromNumbers, groupOf, groupingPrompt, sendersOf } from '../src/lib/group.ts';
 
 const NOW = Date.UTC(2026, 11, 1);
 let n = 0;
@@ -59,6 +59,18 @@ test('people on the same webmail domain are listed as separate senders in a grou
   const { categories } = propose(sample, NOW, groupOf([{ name: 'Social', domains: ['facebookmail.com'] }]));
   const group = categories.find((c) => c.key === 'group:social');
   assert.deepEqual(group?.parts?.map((p) => [p.name, p.count, p.q]), [['Facebook', 5, 'from:facebookmail.com'], ['Ann Lee', 2, 'from:ann@gmail.com'], ['Bo Park', 1, 'from:bo@gmail.com'], ['Cy Ray', 1, 'from:cy@yahoo.com']]);
+});
+
+test('a person moved out of Personal takes only their own mail, and Personal\'s search skips them', () => {
+  const sample = [...many(5, 'mom@gmail.com', 'Mom'), ...many(4, 'ann@gmail.com', 'Ann Lee'), ...many(3, 'bo@yahoo.com', 'Bo Park')];
+  const { categories } = propose(sample, NOW, groupOf([], addressSplits({ 'mom@gmail.com': 'Family' })));
+  const family = categories.find((c) => c.name === 'Family');
+  const personal = categories.find((c) => c.key === 'personal');
+  assert.equal(family?.count, 5);
+  assert.equal(family?.q, 'from:mom@gmail.com');
+  assert.deepEqual(personal?.parts?.map((p) => p.q), ['from:ann@gmail.com', 'from:bo@yahoo.com']);
+  assert.match(personal!.q, / -from:\(mom@gmail\.com\)$/);
+  assert.ok(!categories.some((c) => /gmail/i.test(c.name))); // no "From Gmail" row for everyone else
 });
 
 test('a single sender outranks the group it belongs to when both are picked', () => {
