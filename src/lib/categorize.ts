@@ -237,6 +237,30 @@ function partsOf(mail: MessageSummary[]): NonNullable<Category['parts']> {
     .sort((a, b) => b.count - a.count);
 }
 
+/** A row in a label's sender list: one name, and every sender (a company's domain, or a person's address) that goes by it. */
+export type SenderRow = { name: string; q: string; count: number; from: string[] };
+
+/**
+ * A label's senders as you'd name them: one row per name, so a person writing from two addresses, or a company mailing
+ * from two domains, is listed once. A name that is only an address isn't matched to anything, since it says nothing.
+ */
+export function senderRows(parts: { name: string; q: string; count: number }[]): SenderRow[] {
+  const rows = new Map<string, SenderRow>();
+  for (const p of parts) {
+    const one = /^from:[^\s()]+$/.test(p.q) ? p.q.slice(5) : undefined; // only a plain sender can join a row
+    const name = p.name.toLowerCase().replace(/["']/g, '').replace(/\s+/g, ' ').trim();
+    const key = one && name && !name.includes('@') ? `name:${name}` : `q:${p.q}`;
+    const cur = rows.get(key);
+    if (!cur) rows.set(key, { name: p.name, q: p.q, count: p.count, from: one ? [one] : [] });
+    else {
+      cur.count += p.count;
+      cur.from.push(one!);
+      cur.q = `from:(${cur.from.join(' OR ')})`;
+    }
+  }
+  return [...rows.values()].sort((a, b) => b.count - a.count);
+}
+
 /** `size` ids chosen at random, so the sample covers the mailbox (up to 100,000 emails) and not only the newest mail. */
 export function pickSample<T>(ids: T[], size: number, random: () => number = Math.random): T[] {
   const a = [...ids];

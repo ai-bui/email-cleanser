@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyMerges, joinQ, pickSample, propose, rankOf, rootDomain, senderGroup } from '../src/lib/categorize.ts';
+import { applyMerges, joinQ, pickSample, propose, rankOf, rootDomain, senderGroup, senderRows } from '../src/lib/categorize.ts';
 import type { MessageSummary } from '../src/lib/gmail.ts';
 
 const NOW = Date.UTC(2026, 11, 1);
@@ -175,4 +175,22 @@ test('a sender left out of a row with no company list leaves its count, and the 
   assert.deepEqual(cats[0].ids, ['c']);
   assert.equal(cats[0].q, '(category:promotions) -(from:amazon.com)');
   assert.equal(cats[0].left?.[0].count, 2);
+});
+
+test('senders with the same name are one row, listing each of their addresses', () => {
+  const rows = senderRows([
+    { name: 'Ann Lee', q: 'from:ann@gmail.com', count: 4 },
+    { name: 'Bo Park', q: 'from:bo@yahoo.com', count: 3 },
+    { name: 'ann  lee', q: 'from:ann.lee@outlook.com', count: 2 },
+    { name: 'cy@gmail.com', q: 'from:cy@gmail.com', count: 1 },
+    { name: 'cy@gmail.com', q: 'from:cy@icloud.com', count: 1 }, // a bare address as a name says nothing, so no match
+    { name: 'Ann Lee', q: 'category:social', count: 1 }, // not a plain sender, so it stays its own row
+  ]);
+  assert.deepEqual(rows.map((r) => [r.name, r.count, r.q, r.from]), [
+    ['Ann Lee', 6, 'from:(ann@gmail.com OR ann.lee@outlook.com)', ['ann@gmail.com', 'ann.lee@outlook.com']],
+    ['Bo Park', 3, 'from:bo@yahoo.com', ['bo@yahoo.com']],
+    ['cy@gmail.com', 1, 'from:cy@gmail.com', ['cy@gmail.com']],
+    ['cy@gmail.com', 1, 'from:cy@icloud.com', ['cy@icloud.com']],
+    ['Ann Lee', 1, 'category:social', []],
+  ]);
 });

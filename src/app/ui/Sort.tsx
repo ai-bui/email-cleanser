@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
-import { applyMerges, isPersonal, joinQ, pickSample, propose, senderId } from '@/lib/categorize';
+import { applyMerges, isPersonal, joinQ, pickSample, propose, senderId, senderRows } from '@/lib/categorize';
 import { KINDS, addressSplits, applyMoves, domainFrom, groupOf, patternsOf, sendersOf, type Grouping, type Sorted, type Split } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
@@ -65,10 +65,11 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
   const [mergedView, setMergedView] = useState<{ key: string; name: string } | null>(null); // the row whose merged-in labels are showing
   const [pullIn, setPullIn] = useState<{ key: string; name: string } | null>(null); // your own label choosing which suggestions to take in
   const [leave, setLeave] = useState<Record<string, string[]>>({}); // companies taken out of a group, by the group's key
-  // A sender that was tapped: the company, or one of its addresses once one is picked.
-  const [company, setCompany] = useState<{ name: string; domain: string; key: string } | null>(null);
-  const [picked, setPicked] = useState<string[]>([]); // the addresses ticked in the sender sheet; none ticked means the whole company
-  const [movePick, setMovePick] = useState<{ name: string; domain: string; key: string; addresses: string[] } | null>(null); // choosing the label a company moves to
+  // A sender that was tapped: its name, and each company domain or person's address that goes by it.
+  const [company, setCompany] = useState<{ name: string; from: string[]; key: string } | null>(null);
+  const [picked, setPicked] = useState<string[]>([]); // the addresses ticked in the sender sheet; none ticked means the whole sender
+  // Choosing the label a sender moves to: whole companies by domain, people and ticked addresses by address.
+  const [movePick, setMovePick] = useState<{ name: string; domains: string[]; addresses: string[]; ticked: boolean } | null>(null);
   const [addTo, setAddTo] = useState<{ key: string; name: string } | null>(null); // typing a sender to add to this label
   const [typedSender, setTypedSender] = useState('');
   const [allSenders, setAllSenders] = useState<string[]>([]); // suggestions showing every sender, not just the busiest few
@@ -208,10 +209,10 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sameJson]);
 
-  // The senders in a suggestion, busiest first: a group already lists its companies; any other row is worked out from its
-  // scanned emails. A single-sender row has only the one, so it lists none.
+  // The senders in a suggestion, busiest first, one row per name: a group already lists its companies; any other row is
+  // worked out from its scanned emails. A single-sender row has only the one, so it lists none.
   const sendersIn = (c: Category) => {
-    if (c.parts) return c.parts;
+    if (c.parts) return senderRows(c.parts);
     if (c.kind === 'sender') return [];
     const by = new Map<string, { name: string; q: string; count: number }>();
     for (const id of c.ids) {
@@ -222,7 +223,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       cur.count++;
       by.set(q, cur);
     }
-    return [...by.values()].sort((a, b) => b.count - a.count);
+    return senderRows([...by.values()]);
   };
   const SHOWN = 5;
   // What an opened suggestion says about its senders: the busiest few as plain rows (tap one for what to do with it),
@@ -239,7 +240,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             <ul className={styles.people}>
               {shown.map((p) => (
                 <li key={p.q}>
-                  <button onClick={() => (/^from:[^\s()]+$/.test(p.q) ? (setPicked([]), setCompany({ name: p.name, domain: p.q.slice(5), key: c.key })) : onSearch(p.q))}>
+                  <button onClick={() => (p.from.length ? (setPicked([]), setCompany({ name: p.name, from: p.from, key: c.key })) : onSearch(p.q))}>
                     <span>{p.name}</span><small>{p.count.toLocaleString()}</small><ChevronIcon />
                   </button>
                 </li>
@@ -257,7 +258,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
           <>
             <h4 className={`eyebrow ${styles.panelHead}`}>Removed · Tap To Add Back</h4>
             <div className={styles.parts}>
-              {c.left.map((p) => <button key={p.q} className="chip" aria-label={`Add back ${p.name}`} onClick={() => setLeft(c.key, p.q, false)}>{p.name}<CloseIcon /></button>)}
+              {senderRows(c.left).map((p) => <button key={p.q} className="chip" aria-label={`Add back ${p.name}`} onClick={() => setLeft(c.key, p.from.length ? p.from.map((x) => `from:${x}`) : p.q, false)}>{p.name}<CloseIcon /></button>)}
             </div>
           </>
         )}
@@ -403,31 +404,22 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     return p;
   };
 
-  // Moves a company's mail to another label (made if it isn't on the list yet), and remembers it for later scans. The
-  // picks of the labels it left and joined are rewritten to match.
-  const moveDomain = (domain: string, label: string) => {
-    const moves = { ...loadMoves(), [domain]: label };
-    saveMoves(moves);
-    const p = remake(sample);
-    refreshPicks(merges, p.categories.filter((c) => c.kind === 'group').map((c) => c.key), leave, p.categories);
-  };
-  // Puts a company back where Claude had it.
-  const unmoveDomain = (domain: string) => {
-    const moves = loadMoves();
-    delete moves[domain];
-    saveMoves(moves);
-    const p = remake(sample);
-    refreshPicks(merges, p.categories.filter((c) => c.kind === 'group').map((c) => c.key), leave, p.categories);
-  };
-
-  // The same for one address of a company, so the rest of its mail can stay where it is.
-  const moveAddress = (addresses: string[], label: string | null) => {
-    const moves = { ...loadAddressMoves() };
-    for (const a of addresses) {
-      if (label) moves[a] = label;
-      else delete moves[a];
+  // Moves whole companies (by domain) and single addresses to another label, made if it isn't on the list yet, and
+  // remembers it for later scans; a null label puts them back where they were. Addresses let one person, or one address
+  // of a company, move while the rest stays. The picks of the labels they left and joined are rewritten to match.
+  const moveSenders = (domains: string[], addresses: string[], label: string | null) => {
+    const byDomain = { ...loadMoves() };
+    const byAddress = { ...loadAddressMoves() };
+    for (const d of domains) {
+      if (label) byDomain[d] = label;
+      else delete byDomain[d];
     }
-    saveAddressMoves(moves);
+    for (const a of addresses) {
+      if (label) byAddress[a] = label;
+      else delete byAddress[a];
+    }
+    saveMoves(byDomain);
+    saveAddressMoves(byAddress);
     const p = remake(sample);
     refreshPicks(merges, p.categories.filter((c) => c.kind === 'group').map((c) => c.key), leave, p.categories);
   };
@@ -856,17 +848,21 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
       })()}
       {company && (() => {
         const addrs = new Map<string, number>(); // the real addresses it wrote from in the scan, busiest first
-        for (const m of sample) if (senderId(m.fromAddress) === company.domain) addrs.set(m.fromAddress, (addrs.get(m.fromAddress) ?? 0) + 1);
+        for (const m of sample) if (company.from.includes(senderId(m.fromAddress))) addrs.set(m.fromAddress, (addrs.get(m.fromAddress) ?? 0) + 1);
         const list = [...addrs].sort((a, b) => b[1] - a[1]);
         const many = list.length > 1;
-        // With some addresses ticked, the buttons act on those alone; with none ticked, on the whole company.
+        // With some addresses ticked, the buttons act on those alone; with none ticked, on the whole sender.
         const chosen = many ? picked.filter((a) => addrs.has(a)) : [];
         const partial = chosen.length > 0;
         // A person (one Gmail address, say) is moved and put back as that address, never as all of gmail.com.
-        const person = company.domain.includes('@');
+        const domains = company.from.filter((x) => !x.includes('@'));
+        const people = company.from.filter((x) => x.includes('@'));
+        const whole = partial ? chosen : company.from;
+        const q = `from:${whole.length === 1 ? whole[0] : `(${whole.join(' OR ')})`}`;
         const moved = loadAddressMoves();
-        const back = (partial ? chosen : person ? [company.domain] : []).filter((a) => moved[a]);
-        const companyMoved = !partial && !person ? loadMoves()[company.domain] : undefined;
+        const back = (partial ? chosen : people).filter((a) => moved[a]);
+        const domainMoves = loadMoves();
+        const companyMoved = partial ? [] : domains.filter((d) => domainMoves[d]);
         const tick = (a: string) => setPicked((l) => (l.includes(a) ? l.filter((x) => x !== a) : [...l, a]));
         return (
           <Sheet title={company.name} onClose={() => setCompany(null)}>
@@ -885,24 +881,24 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
                 </ul>
               </>
             ) : (
-              <p className={`muted ${styles.foldNote}`}>{list[0]?.[0] ?? company.domain}</p>
+              <p className={`muted ${styles.foldNote}`}>{list[0]?.[0] ?? company.from[0]}</p>
             )}
             <div className={styles.companyActions}>
-              <button className="btn btnSoft" onClick={() => { const q = `from:${partial ? (chosen.length === 1 ? chosen[0] : `(${chosen.join(' OR ')})`) : company.domain}`; setCompany(null); afterSheet(() => onSearch(q)); }}>{partial ? `Show Mail From ${chosen.length} Selected` : 'Show All Mail'}</button>
-              <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick({ ...c, addresses: person ? [c.domain] : chosen }); }}>{partial ? `Move ${chosen.length} Selected To…` : 'Move All To…'}</button>
-              <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, partial ? chosen.map((a) => `from:${a}`) : `from:${c.domain}`, true); }}>{partial ? `Remove ${chosen.length} Selected` : 'Remove All From Label'}</button>
+              <button className="btn btnSoft" onClick={() => { setCompany(null); afterSheet(() => onSearch(q)); }}>{partial ? `Show Mail From ${chosen.length} Selected` : 'Show All Mail'}</button>
+              <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setMovePick({ name: c.name, domains: partial ? [] : domains, addresses: partial ? chosen : people, ticked: partial }); }}>{partial ? `Move ${chosen.length} Selected To…` : 'Move All To…'}</button>
+              <button className="btn btnSoft" onClick={() => { const c = company; setCompany(null); setLeft(c.key, whole.map((x) => `from:${x}`), true); }}>{partial ? `Remove ${chosen.length} Selected` : 'Remove All From Label'}</button>
             </div>
-            {!!back.length && <p className={`muted ${styles.foldNote}`}>{back.length} of these {back.length === 1 ? 'was' : 'were'} moved by you. <button className={styles.linkBtn} onClick={() => { moveAddress(back, null); setCompany(null); }}>Put {back.length === 1 ? 'It' : 'Them'} Back</button></p>}
-            {!!companyMoved && <p className={`muted ${styles.foldNote}`}>You moved this to {companyMoved}. <button className={styles.linkBtn} onClick={() => { unmoveDomain(company.domain); setCompany(null); }}>Put It Back</button></p>}
+            {!!back.length && <p className={`muted ${styles.foldNote}`}>{back.length} of these {back.length === 1 ? 'was' : 'were'} moved by you. <button className={styles.linkBtn} onClick={() => { moveSenders([], back, null); setCompany(null); }}>Put {back.length === 1 ? 'It' : 'Them'} Back</button></p>}
+            {!!companyMoved.length && <p className={`muted ${styles.foldNote}`}>You moved this to {domainMoves[companyMoved[0]]}. <button className={styles.linkBtn} onClick={() => { moveSenders(companyMoved, [], null); setCompany(null); }}>Put It Back</button></p>}
           </Sheet>
         );
       })()}
       {movePick && (
-        <Sheet title={`Move ${movePick.domain.includes('@') ? movePick.name : movePick.addresses.length === 1 ? movePick.addresses[0] : movePick.addresses.length ? `${movePick.addresses.length} Addresses` : movePick.name} To`} onClose={() => setMovePick(null)}>
-          <p className={`muted ${styles.foldNote}`}>{movePick.domain.includes('@') ? `All mail from ${movePick.domain}` : movePick.addresses.length ? 'Mail from the addresses you ticked' : `All mail from ${movePick.domain}`} goes under the label you pick, on this and later scans.</p>
+        <Sheet title={`Move ${!movePick.ticked ? movePick.name : movePick.addresses.length === 1 ? movePick.addresses[0] : `${movePick.addresses.length} Addresses`} To`} onClose={() => setMovePick(null)}>
+          <p className={`muted ${styles.foldNote}`}>{movePick.ticked ? 'Mail from the addresses you ticked' : `All mail from ${movePick.name}`} goes under the label you pick, on this and later scans.</p>
           <ul className={styles.foldList}>
             {KINDS.map(([k]) => (
-              <li key={k}><button onClick={() => { const m = movePick; setMovePick(null); if (m.addresses.length) moveAddress(m.addresses, k); else moveDomain(m.domain, k); }}><Blaze name={k} size={12} /><span>{k}</span></button></li>
+              <li key={k}><button onClick={() => { const m = movePick; setMovePick(null); moveSenders(m.domains, m.addresses, k); }}><Blaze name={k} size={12} /><span>{k}</span></button></li>
             ))}
           </ul>
         </Sheet>
@@ -919,8 +915,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
             if (!adding) return;
             const to = addTo;
             setAddTo(null);
-            if (adding.address) moveAddress([adding.address], to.name);
-            else if (adding.domain) moveDomain(adding.domain, to.name);
+            moveSenders(adding.domain ? [adding.domain] : [], adding.address ? [adding.address] : [], to.name);
           }}>
             <input className="field" autoFocus value={typedSender} maxLength={80} placeholder="Website or address, like gap.com" aria-label="Sender to add" autoCapitalize="none" autoCorrect="off" onChange={(e) => setTypedSender(e.target.value)} />
             <button className="btn btnPrimary btnSmall" disabled={!adding}>Add</button>
