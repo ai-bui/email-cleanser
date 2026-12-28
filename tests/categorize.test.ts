@@ -15,8 +15,9 @@ test('domains are reduced to the company', () => {
   assert.equal(rootDomain('a@x.org'), 'x.org');
 });
 
-test('webmail senders stay separate, company mail is grouped', () => {
-  assert.equal(senderGroup(mail({ fromAddress: 'ann@gmail.com', fromName: 'Ann' })).q, 'from:ann@gmail.com');
+test('people share one Personal suggestion, company mail is grouped by company', () => {
+  assert.equal(senderGroup(mail({ fromAddress: 'ann@gmail.com', fromName: 'Ann' })).key, 'personal');
+  assert.equal(senderGroup(mail({ fromAddress: 'bo@yahoo.com', fromName: 'Bo' })).key, 'personal');
   assert.equal(senderGroup(mail({ fromAddress: 'deals@mail.shop.com', fromName: 'Shop' })).name, 'From Shop');
   assert.equal(senderGroup(mail({ fromAddress: 'deals@mail.shop.com' })).q, 'from:shop.com');
 });
@@ -38,7 +39,7 @@ test('each email lands in one category, the most specific that fits', () => {
   assert.equal(by('promotions')?.count, 1); // only the promo nothing more specific claimed
   assert.equal(by('social')?.count, 1); // a Gmail tab beats age
   assert.equal(by('old'), undefined);
-  assert.equal(by('from:friend@gmail.com'), undefined); // one email is not enough for its own category
+  assert.equal(by('personal'), undefined); // one email is not enough for its own category
   assert.equal(p.unmatched, 1);
   assert.equal(p.categories.reduce((s, c) => s + c.count, 0) + p.unmatched, p.sampleSize); // nothing counted twice
   assert.deepEqual(by('from:shop.com')?.topSenders, ['Shop']);
@@ -90,6 +91,24 @@ test('subjects that repeat a pattern share one template', async () => {
   assert.equal(subjectTemplate('Ann, your order 9 has shipped')?.key, a.key); // a greeting name is dropped
   assert.equal(subjectTemplate('Hello'), null); // too short to mean anything
   assert.equal(subjectTemplate('Thank you'), null);
+});
+
+test('mail from people is one Personal suggestion listing each person, and Gmail\'s signals still win', () => {
+  const sample = [
+    ...Array.from({ length: 4 }, () => mail({ fromAddress: 'ann@gmail.com', fromName: 'Ann Lee' })),
+    ...Array.from({ length: 3 }, () => mail({ fromAddress: 'bo@yahoo.com', fromName: 'Bo Park' })),
+    mail({ fromAddress: 'shop@gmail.com', fromName: 'Etsy Shop', labelIds: ['CATEGORY_PROMOTIONS'] }),
+    mail({ fromAddress: 'cy@gmail.com', fromName: 'Cy', subject: 'Your receipt' }),
+  ];
+  const p = propose(sample, NOW);
+  const personal = p.categories.find((c) => c.key === 'personal');
+  assert.equal(personal?.name, 'Personal');
+  assert.equal(personal?.count, 7);
+  assert.deepEqual(personal?.parts?.map((x) => [x.name, x.count, x.q]), [['Ann Lee', 4, 'from:ann@gmail.com'], ['Bo Park', 3, 'from:bo@yahoo.com']]);
+  assert.ok(!p.categories.some((c) => c.key.startsWith('from:') && c.key.includes('@'))); // no label per person
+  assert.equal(p.categories.find((c) => c.key === 'promotions')?.count, 1);
+  assert.equal(p.categories.find((c) => c.key === 'receipts')?.count, 1);
+  assert.equal(rankOf('personal'), rankOf('from:shop.com'));
 });
 
 test('a repeated subject pattern becomes its own category, after busy senders', () => {

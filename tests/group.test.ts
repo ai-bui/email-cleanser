@@ -53,6 +53,14 @@ test('grouped senders share one suggestion that lists each company inside it', (
   assert.ok(!propose(sample, NOW).categories.some((c) => c.kind === 'group'));
 });
 
+test('people on the same webmail domain are listed as separate senders in a group', () => {
+  const social = (address: string, name: string) => ({ ...mail(address, name), labelIds: ['INBOX', 'CATEGORY_SOCIAL'] });
+  const sample = [...many(5, 'news@facebookmail.com', 'Facebook'), social('ann@gmail.com', 'Ann Lee'), social('ann@gmail.com', 'Ann Lee'), social('bo@gmail.com', 'Bo Park'), social('cy@yahoo.com', 'Cy Ray')];
+  const { categories } = propose(sample, NOW, groupOf([{ name: 'Social', domains: ['facebookmail.com'] }]));
+  const group = categories.find((c) => c.key === 'group:social');
+  assert.deepEqual(group?.parts?.map((p) => [p.name, p.count, p.q]), [['Facebook', 5, 'from:facebookmail.com'], ['Ann Lee', 2, 'from:ann@gmail.com'], ['Bo Park', 1, 'from:bo@gmail.com'], ['Cy Ray', 1, 'from:cy@yahoo.com']]);
+});
+
 test('a single sender outranks the group it belongs to when both are picked', () => {
   assert.ok(rankOf('from:menards.com') < rankOf('group:home-improvement'));
   assert.ok(rankOf('group:home-improvement') < rankOf('subject:x'));

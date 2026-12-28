@@ -47,6 +47,13 @@ const BUILTIN: Builtin[] = [
 const WEBMAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'aol.com', 'msn.com', 'proton.me', 'protonmail.com']);
 /** A personal address (Gmail, Outlook, and the like) rather than a company's. */
 export const isPersonal = (domain: string) => WEBMAIL.has(domain);
+// Mail from people is one Personal suggestion, not a label per person; each person is listed inside it. Like a sender,
+// it only takes mail Gmail can't place, so a promo or newsletter sent from a Gmail address still goes to its tab.
+const PERSONAL = {
+  key: 'personal',
+  name: 'Personal',
+  q: `from:(${[...WEBMAIL].join(' OR ')}) -category:promotions -category:social -category:updates -category:forums`,
+};
 const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu']);
 
 /** The company-level domain: "mail.amazon.com" becomes "amazon.com". Close enough for sorting mail. */
@@ -57,6 +64,9 @@ export function rootDomain(address: string): string {
   const keep = parts[parts.length - 1].length === 2 && SECOND_LEVEL.has(parts[parts.length - 2]) ? 3 : 2;
   return parts.slice(-keep).join('.');
 }
+
+/** Who sent an email, as a label lists its senders: the company for company mail, the whole address for a person. */
+export const senderId = (address: string) => (isPersonal(rootDomain(address)) ? address : rootDomain(address));
 
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -79,7 +89,7 @@ export function subjectTemplate(subject: string, minWords = 3): { key: string; n
 
 /**
  * What an email is grouped under, as a Gmail query and a readable name: the label its subject was split off to, else its
- * sender's label, else the sender itself.
+ * sender's label, else Personal for mail from a person, else the sender itself.
  */
 export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: string; q: string; name: string } {
   const domain = rootDomain(m.fromAddress);
@@ -89,7 +99,7 @@ export function senderGroup(m: MessageSummary, groups: GroupOf = {}): { key: str
     const split = g.splits?.find((x) => (x.address ? x.address === m.fromAddress : !!text && x.text === text));
     return split ? { key: split.key, name: split.name, q: split.q } : { key: g.key, name: g.name, q: g.q };
   }
-  if (WEBMAIL.has(domain)) return { key: `from:${m.fromAddress}`, q: `from:${m.fromAddress}`, name: `From ${m.fromName}` };
+  if (WEBMAIL.has(domain)) return PERSONAL;
   return { key: `from:${domain}`, q: `from:${domain}`, name: `From ${titleCase(domain.split('.')[0])}` };
 }
 
@@ -178,7 +188,8 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
     }
     const topSenders = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
     const joined = tabQ.get(c.key);
-    return { ...c, q: joined ? joinQ([c.q, ...joined]) : c.q, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(c.kind === 'group' ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
+    const listed = c.kind === 'group' || c.key === PERSONAL.key;
+    return { ...c, q: joined ? joinQ([c.q, ...joined]) : c.q, count: c.ids.length, share: n ? c.ids.length / n : 0, topSenders, ...(listed ? { parts: partsOf(c.ids.map((id) => byId.get(id)!)) } : {}) };
   });
   // Two suggestions never share a name: the one that isn't one of Claude's labels (a Gmail tab, a sender, a subject) gives way.
   const seen = new Set(categories.filter((c) => c.kind === 'group').map((c) => c.name.toLowerCase()));
@@ -193,18 +204,21 @@ export function propose(sample: MessageSummary[], now = Date.now(), groupMap: Gr
   return { categories, sampleSize: n, unmatched: unmatched.length };
 }
 
-/** The companies inside a group, each with its own search, so one of them can still be looked at on its own. */
+/**
+ * The senders inside a group, each with its own search, so one of them can still be looked at on its own. A company is one
+ * sender; people writing from Gmail or the like are each their own, so they aren't all listed under one person's name.
+ */
 function partsOf(mail: MessageSummary[]): NonNullable<Category['parts']> {
   const by = new Map<string, { count: number; names: Map<string, number> }>();
   for (const m of mail) {
-    const domain = rootDomain(m.fromAddress);
-    const cur = by.get(domain) ?? { count: 0, names: new Map() };
+    const id = senderId(m.fromAddress);
+    const cur = by.get(id) ?? { count: 0, names: new Map() };
     cur.count++;
     cur.names.set(m.fromName, (cur.names.get(m.fromName) ?? 0) + 1);
-    by.set(domain, cur);
+    by.set(id, cur);
   }
   return [...by]
-    .map(([domain, v]) => ({ name: [...v.names].sort((a, b) => b[1] - a[1])[0][0], q: `from:${domain}`, count: v.count }))
+    .map(([id, v]) => ({ name: [...v.names].sort((a, b) => b[1] - a[1])[0][0], q: `from:${id}`, count: v.count }))
     .sort((a, b) => b.count - a.count);
 }
 
@@ -219,9 +233,9 @@ export function pickSample<T>(ids: T[], size: number, random: () => number = Mat
   return a.slice(0, k);
 }
 
-/** Lower wins when an email fits several kept categories: your own category, then a sender, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
+/** Lower wins when an email fits several kept categories: your own category, then a sender or Personal, a group of senders, a repeated subject, receipts, lists, Gmail's tabs, and age. */
 export const rankOf = (key: string): number =>
-  key.startsWith('custom:') ? -1 : key.startsWith('from:') ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);
+  key.startsWith('custom:') ? -1 : key.startsWith('from:') || key === PERSONAL.key ? 0 : key.startsWith('group:') ? 0.25 : key.startsWith('subject:') ? 0.5 : 1 + PRIORITY.indexOf(key);
 
 /** Gmail searches joined into one: any of them matches. */
 export const joinQ = (qs: string[]) => (qs.length === 1 ? qs[0] : qs.map((q) => `(${q})`).join(' OR '));

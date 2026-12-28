@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Proposal } from '@/lib/categorize';
-import { applyMerges, joinQ, pickSample, propose, rootDomain } from '@/lib/categorize';
+import { applyMerges, joinQ, pickSample, propose, rootDomain, senderId } from '@/lib/categorize';
 import { KINDS, addressSplits, applyMoves, domainFrom, groupOf, patternsOf, sendersOf, type Grouping, type Sorted, type Split } from '@/lib/group';
 import { buildQuery, cleanName, describe, type CustomDef } from '@/lib/customRule';
 import type { MessageSummary } from '@/lib/gmail';
@@ -164,8 +164,8 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     setDraft(null);
   };
 
-  // Which company sent an email in the scan, for taking one sender out of a row that lists no companies.
-  const domainFor = (id: string) => { const m = byId.get(id); return m ? rootDomain(m.fromAddress) : ''; };
+  // Which sender (a company, or one person's address) sent an email in the scan, for taking one out of a row.
+  const domainFor = (id: string) => { const m = byId.get(id); return m ? senderId(m.fromAddress) : ''; };
   const addressFor = (id: string) => byId.get(id)?.fromAddress ?? '';
 
   // Merged suggestions have left the list, and their mail counts under the row they joined (`into` says what joined each).
@@ -217,7 +217,7 @@ export function Sort({ rev, dismiss, onSearch, onSignedOut, onKept, onGoLabel, o
     for (const id of c.ids) {
       const m = byId.get(id);
       if (!m) continue;
-      const q = `from:${rootDomain(m.fromAddress)}`;
+      const q = `from:${senderId(m.fromAddress)}`;
       const cur = by.get(q) ?? { name: m.fromName, q, count: 0 };
       cur.count++;
       by.set(q, cur);
